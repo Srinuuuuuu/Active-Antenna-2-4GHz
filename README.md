@@ -1,11 +1,11 @@
 # Design and Simulation of a High-Gain Active Antenna (2–4 GHz)
 
-**Project ID3801 · Wideband Patch Antenna and Printed Monopole Antenna**
+**Wideband Patch Antenna and Printed Monopole Antenna**
 
 Srinivas Bangaru (122401007) and Aman Meena (122401004)
 Mentor: Dr. Sukomal Dey · Department of Electrical Engineering, IIT Palakkad · August–November 2026
 
-📄 **Full presentation:** [`docs/ID3801_Antenna_Development.pdf`](docs/ID3801_Antenna_Development.pdf)
+📄 **Full presentation:** [`docs/Antenna_Development.pdf`](docs/Antenna_Development.pdf)
 
 ---
 
@@ -271,7 +271,7 @@ The same ideal-LC approach used for the patch was applied to the exported S-para
 ```
 .
 ├── docs/
-│   └── ID3801_Antenna_Development.pdf   Final presentation (45 slides)
+│   └── Antenna_Development.pdf   Final presentation (45 slides)
 ├── cst-macros/                          CST Studio Suite VBA macros (.mcs / .mcr / .bas)
 │   ├── patch/                           Patch baseline, height sweep, editable final model, LC matching
 │   ├── monopole/                        100×50 low-band, four-cut, rounded/folded 140×85 variants
