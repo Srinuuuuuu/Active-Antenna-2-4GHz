@@ -1,0 +1,387 @@
+' ==========================================================================
+'  Standalone monopole scaled to 2-4 GHz, geometry from Fig. 2 of:
+'  M. A. Shukoor et al., "Design of Miniaturized Active Matching Network
+'  Integrated Ultrabroadband VHF/UHF Monopole Antenna for Direction Finding
+'  Array Applications", IEEE AWPL, vol. 23, no. 8, pp. 2436-2440, Aug. 2024.
+'
+'  Structure macro. Builds three solids and no Booleans:
+'     Substrate  - FR-4 brick
+'     Radiator   - single closed polygon (feed + arc + both staircases)
+'     Ground     - single closed polygon (hexagon with the edge slot)
+'
+'  WHY THIS SPLIT (learned the hard way -- see Ant_I_HeightSweep_v1.mcs):
+'  CST parameters ("h", "l0", etc. in that reference macro) are ONLY ever
+'  resolved inside STRING EXPRESSIONS handed to a geometry command, e.g.
+'  .Xrange "-l0/2", "l0/2". They are NEVER valid as bare VBA variables in
+'  ordinary VBA math -- there is no "Dim x: x = l0/2" that works. Every
+'  earlier crash in this project was from trying to do exactly that.
+'
+'  The GROUND (hexagon + slot) is pure linear arithmetic in l5, l6, l7, g,
+'  W -- no square roots, no trig -- so it CAN be, and now IS, built with
+'  live expression strings, exactly like the reference macro. l5, l6, l7,
+'  g are genuine CST parameters: edit them in the Parameter List, click
+'  Update, or run a native Parameter Sweep, and the ground rebuilds.
+'
+'  The RADIATOR (disc + staircase) needs Sqr()/Atn()/Cos()/Sin() to solve
+'  where the staircase corners land on the arc -- that has no clean linear
+'  expression, so it MUST be computed as VBA numbers (as before). W, l1,
+'  l2, l3, l4, w1, w2, w3 stay plain VBA constants for this reason. If W
+'  were also made a live parameter, sweeping it would resize the ground
+'  but NOT the disc, breaking their alignment -- so W is deliberately
+'  baked as a matching literal number into both the radiator math and the
+'  ground's expressions, not exposed as a shared live parameter.
+'
+'  TO SWEEP l5 / l6 / l7 / g:  use the native CST Parameter Sweep -- no
+'  macro edits needed, this now works the same way the reference file's
+'  h-sweep did.
+'  TO CHANGE W / l1-l4 / w1-w3:  edit the constants below and re-run on
+'  a fresh project (these still need VBA recomputation of the disc).
+' ==========================================================================
+
+Option Explicit
+
+' ---- module-level point buffers (radiator only; ground no longer needs them) ----
+Dim ux(4000) As Double
+Dim uy(4000) As Double
+Dim un As Integer
+
+Dim rx(4000) As Double
+Dim ry(4000) As Double
+Dim rn As Integer
+
+' ---- geometry values shared by the helper routines ----
+Dim Rd As Double, xc As Double, Wv As Double
+
+
+Sub Main ()
+
+    ' ==================================================================
+    '  LIVE GROUND PARAMETERS -- exactly the reference macro's pattern:
+    '  StoreParameter once, reference only by name in expression strings
+    '  handed to geometry commands, never read back into VBA.
+    ' ==================================================================
+    StoreParameter "l5", "6.810"    ' ground top/bottom edge length
+    StoreParameter "l6", "13.62"    ' ground maximum width
+    StoreParameter "l7", "22.70"    ' ground straight right edge (centred on W/2)
+    StoreParameter "g",  "0.704"    ' ground slot width
+
+    ' ==================================================================
+    '  RADIATOR DIMENSIONS -- plain VBA constants (see header for why).
+    '  Scaled from Fig. 2 by s = 3.0/0.681 = 4.405 (predicted band
+    '  1.26-4.74 GHz). EDIT + RE-RUN ON A FRESH PROJECT to change these.
+    ' ==================================================================
+    Dim Wn As Double, l1n As Double, l2n As Double, l3n As Double, l4n As Double
+    Dim w1n As Double, w2n As Double, w3n As Double
+    Dim h_subn As Double, t_cun As Double, epsr As Double, tanD As Double, spc As Double
+
+    Wn  = 36.32
+    l1n = 15.89   : l2n = 15.89
+    l3n = 3.655   : l4n = 2.107
+    w1n = 0.681   : w2n = 2.928   : w3n = 2.974
+    h_subn = 0.363 : t_cun = 0.035
+    epsr = 4.4     : tanD = 0.02
+    spc  = 40.0                          ' >= lambda/4 at 2 GHz in air (37.5 mm)
+
+    ' W must match the number baked into the ground's expression strings
+    ' below (search for "36.32") -- they are deliberately NOT the same
+    ' live parameter, see header.
+
+    ' ==================================================================
+    '  DERIVED RADIATOR GEOMETRY (VBA numeric -- needs Sqr/Atn)
+    ' ==================================================================
+    Wv = Wn
+    Rd = Wn / 2.0
+    xc = l2n + Rd
+    Dim Lb As Double
+    Lb = l2n + Rd + l1n
+
+    Dim Kf As Double, vb As Double, ya As Double, yb As Double
+    Dim xA As Double, xB As Double, yAe As Double
+    Kf = l3n * l3n + w3n * w3n
+    vb = (Sqr(Kf) * Sqr(Kf * w3n * w3n - Kf * Kf + 4 * l3n * l3n * Rd * Rd) - Kf * w3n) / (2 * Kf)
+    yb = Wn / 2.0 + vb
+    ya = yb - w2n
+    xB = ArcX(yb) + l3n
+    xA = ArcX(ya) + l4n
+    yAe = Wn / 2.0 + Sqr(Rd * Rd - (xc - xA) * (xc - xA))
+
+    Dim yf1 As Double, yf2 As Double, xf As Double
+    yf1 = Wn / 2.0 - w1n / 2.0
+    yf2 = Wn / 2.0 + w1n / 2.0
+    xf = ArcX(yf2)
+
+    If Not (yf2 < ya And ya < yAe And yAe < yb And yb < yb + w3n And yb + w3n < Wn) Then
+        MsgBox "Dimensions break the staircase ordering " _
+             + "(need yf2 < ya < yAe < yb < yb+w3 < W)." + vbCrLf _
+             + "Got: yf2=" + S(yf2) + " ya=" + S(ya) + " yAe=" + S(yAe) _
+             + " yb=" + S(yb) + " yb+w3=" + S(yb + w3n) + " W=" + S(Wn) + vbCrLf _
+             + "Loosen w2/w3/l3/l4 relative to W and re-run."
+        Exit Sub
+    End If
+
+    ' ==================================================================
+    '  UNITS, MATERIAL, COMPONENT
+    ' ==================================================================
+    With Units
+        .Geometry "mm"
+        .Frequency "ghz"
+        .Time "ns"
+    End With
+
+    With Material
+        .Reset
+        .Name "FR-4_paper"
+        .Folder ""
+        .FrqType "all"
+        .Type "Normal"
+        .Epsilon S(epsr)
+        .Mu "1.0"
+        .Kappa "0.0"
+        .TanD S(tanD)
+        .TanDFreq "1.0"
+        .TanDGiven "True"
+        .TanDModel "ConstTanD"
+        .Colour "0.85", "0.80", "0.45"
+        .Transparency "60"
+        .Create
+    End With
+
+    Component.New "antenna"
+
+    ' ==================================================================
+    '  SUBSTRATE -- baked numeric footprint, matches the radiator exactly
+    ' ==================================================================
+    With Brick
+        .Reset
+        .Name "Substrate"
+        .Component "antenna"
+        .Material "FR-4_paper"
+        .Xrange "0", S(Lb)
+        .Yrange "0", S(Wn)
+        .Zrange "0", S(h_subn)
+        .Create
+    End With
+
+    ' ==================================================================
+    '  RADIATOR  -- one closed polygon, baked numeric points (unchanged
+    '  from the verified build; see project notes for the derivation)
+    ' ==================================================================
+    Dim i As Integer
+    Dim dt As Double
+    dt = 1.5 * 3.14159265358979 / 180.0
+
+    un = 0
+    ArcSeg ThetaOf(yf2), ThetaOf(ya), dt
+    AddU xA, ya
+    AddU xA, yAe
+    ArcSeg ThetaOf(yAe), ThetaOf(yb), dt
+    AddU xB, yb
+    AddU xB, yb + w3n
+    ArcSeg ThetaOf(yb + w3n), 3.14159265358979 / 2.0, dt
+
+    rn = 0
+    AddR 0, yf2
+    AddR xf, yf2
+    For i = 0 To un - 1
+        AddR ux(i), uy(i)
+    Next i
+    AddR Lb, Wn
+    AddR Lb, 0
+    For i = un - 1 To 0 Step -1
+        AddR ux(i), Wn - uy(i)
+    Next i
+    AddR xf, yf1
+    AddR 0, yf1
+
+    With Extrude
+        .Reset
+        .Name "Radiator"
+        .Component "antenna"
+        .Material "PEC"
+        .Mode "Pointlist"
+        .Height S(t_cun)
+        .Twist "0.0"
+        .Taper "0.0"
+        .Origin "0", "0", S(h_subn)
+        .Uvector "1", "0", "0"
+        .Vvector "0", "1", "0"
+        .Point S(rx(0)), S(ry(0))
+        For i = 1 To rn - 1
+            .LineTo S(rx(i)), S(ry(i))
+        Next i
+        .LineTo S(rx(0)), S(ry(0))
+        .Create
+    End With
+
+    ' ==================================================================
+    '  GROUND -- hexagon with the slot, built from LIVE expression
+    '  strings. W is baked as the literal 36.32 (must match Wn above);
+    '  l5, l6, l7, g are the real, sweepable CST parameters.
+    ' ==================================================================
+    With Extrude
+        .Reset
+        .Name "Ground"
+        .Component "antenna"
+        .Material "PEC"
+        .Mode "Pointlist"
+        .Height S(t_cun)
+        .Twist "0.0"
+        .Taper "0.0"
+        .Origin "0", "0", S(-t_cun)
+        .Uvector "1", "0", "0"
+        .Vvector "0", "1", "0"
+        .Point       "0",  "0"
+        .LineTo      "l5", "0"
+        .LineTo      "l6", "(36.32-l7)/2"
+        .LineTo      "l6", "36.32/2-g/2"
+        .LineTo      "l5", "36.32/2-g/2"
+        .LineTo      "l5", "36.32/2+g/2"
+        .LineTo      "l6", "36.32/2+g/2"
+        .LineTo      "l6", "(36.32+l7)/2"
+        .LineTo      "l5", "36.32"
+        .LineTo      "0",  "36.32"
+        .LineTo      "0",  "0"
+        .Create
+    End With
+
+    ' ==================================================================
+    '  BOUNDARIES AND BACKGROUND
+    ' ==================================================================
+    With Background
+        .ResetBackground
+        .Type "Normal"
+        .XminSpace "0.0"
+        .XmaxSpace S(spc)
+        .YminSpace S(spc)
+        .YmaxSpace S(spc)
+        .ZminSpace S(spc)
+        .ZmaxSpace S(spc)
+        .ApplyInAllDirections "False"
+    End With
+
+    With Boundary
+        .Xmin "open"
+        .Xmax "expanded open"
+        .Ymin "expanded open"
+        .Ymax "expanded open"
+        .Zmin "expanded open"
+        .Zmax "expanded open"
+        .Xsymmetry "none"
+        .Ysymmetry "none"
+        .Zsymmetry "none"
+        .ApplyInAllDirections "False"
+    End With
+
+    ' ==================================================================
+    '  WAVEGUIDE PORT on the microstrip edge at x = 0
+    ' ==================================================================
+    Dim pw As Double, ph As Double
+    pw = w1n + 12.0 * h_subn
+    ph = 8.0 * h_subn
+
+    With Port
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .AdjustPolarization False
+        .PolarizationAngle "0.0"
+        .ReferencePlaneDistance "0"
+        .TextSize "50"
+        .Coordinates "Free"
+        .Orientation "xmin"
+        .PortOnBound "True"
+        .ClipPickedPortToBound "False"
+        .Xrange "0", "0"
+        .Yrange S(Wn / 2.0 - pw / 2.0), S(Wn / 2.0 + pw / 2.0)
+        .Zrange S(-t_cun), S(h_subn + ph)
+        .Create
+    End With
+
+    ' ==================================================================
+    '  FREQUENCY, MONITORS, SOLVER
+    ' ==================================================================
+    Solver.FrequencyRange 1.0, 5.0
+
+    AddFarfield "2.0"
+    AddFarfield "2.5"
+    AddFarfield "3.0"
+    AddFarfield "3.5"
+    AddFarfield "4.0"
+
+    With Solver
+        .CalculationType "TD-S"
+        .StimulationPort "1"
+        .StimulationMode "1"
+        .MeshAdaption False
+    End With
+
+    MsgBox "Monopole built. Board L = l2+W/2+l1 = " + S(Lb) + " mm." + vbCrLf _
+         + "Radiator arc R = " + S(Rd) + " mm, centred at x = " + S(xc) + " mm." + vbCrLf + vbCrLf _
+         + "l5, l6, l7, g are now LIVE parameters -- run a native Parameter" + vbCrLf _
+         + "Sweep on them (e.g. l5 from 3 to 8mm) to explore -10dB bandwidth."
+
+End Sub
+
+
+' ==========================================================================
+'  HELPERS
+' ==========================================================================
+
+Function ArcX (y As Double) As Double
+    ArcX = xc - Sqr(Rd * Rd - (y - Wv / 2.0) * (y - Wv / 2.0))
+End Function
+
+Function ThetaOf (y As Double) As Double
+    Dim z As Double
+    z = (y - Wv / 2.0) / Rd
+    If z >= 1.0 Then
+        ThetaOf = Atn(1.0) * 2.0
+    ElseIf z <= -1.0 Then
+        ThetaOf = -Atn(1.0) * 2.0
+    Else
+        ThetaOf = Atn(z / Sqr(1.0 - z * z))
+    End If
+End Function
+
+Sub ArcSeg (t0 As Double, t1 As Double, dt As Double)
+    Dim n As Integer, i As Integer, t As Double
+    n = Int(Abs(t1 - t0) / dt) + 1
+    For i = 0 To n
+        t = t0 + (t1 - t0) * i / n
+        AddU xc - Rd * Cos(t), Wv / 2.0 + Rd * Sin(t)
+    Next i
+End Sub
+
+Sub AddU (x As Double, y As Double)
+    If un > 0 Then
+        If Abs(ux(un - 1) - x) < 0.000001 And Abs(uy(un - 1) - y) < 0.000001 Then Exit Sub
+    End If
+    ux(un) = x : uy(un) = y : un = un + 1
+End Sub
+
+' Append to the radiator polygon, skipping coincident points.
+Sub AddR (x As Double, y As Double)
+    If rn > 0 Then
+        If Abs(rx(rn - 1) - x) < 0.000001 And Abs(ry(rn - 1) - y) < 0.000001 Then Exit Sub
+    End If
+    rx(rn) = x : ry(rn) = y : rn = rn + 1
+End Sub
+
+Function S (v As Double) As String
+    Dim t As String, p As Integer
+    t = Format(v, "0.000000")
+    p = InStr(t, ",")
+    If p > 0 Then t = Left(t, p - 1) + "." + Mid(t, p + 1)
+    S = t
+End Function
+
+Sub AddFarfield (f As String)
+    With Monitor
+        .Reset
+        .Name "farfield (f=" + f + ")"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency f
+        .Create
+    End With
+End Sub

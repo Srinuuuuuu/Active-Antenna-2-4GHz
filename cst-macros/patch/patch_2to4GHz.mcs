@@ -1,0 +1,162 @@
+' ============================================================
+' Wideband Patch Antenna, Partial Ground Plane - 2 to 4 GHz
+' Scaled from the original 2.9-5.5 GHz design by k = 2.9/2.0 = 1.45
+' All dims stored as CST parameters -> sweepable/optimizable
+' ============================================================
+
+Sub Main ()
+
+    ' ---- Parameters (mm) ----
+    StoreParameter "sub_w",       "75"
+    StoreParameter "sub_l",       "75"
+    StoreParameter "sub_h",       "1.5"
+    StoreParameter "patch_w",     "24.7"
+    StoreParameter "patch_l",     "28.3"
+    StoreParameter "gnd_l",       "23.6"
+    StoreParameter "feed_w",      "2.5"
+    StoreParameter "feed_l",      "24.7"
+    StoreParameter "inset_depth", "4.4"
+    StoreParameter "inset_gap",   "0.7"
+
+    ' ---- Units ----
+    With Units
+        .Geometry "mm"
+        .Frequency "GHz"
+        .Time "ns"
+    End With
+
+    ' ---- Background / open boundary (radiating structure) ----
+    With Background
+        .Type "Normal"
+        .Epsilon "1.0"
+        .Mu "1.0"
+        .XminSpace "10"
+        .XmaxSpace "10"
+        .YminSpace "10"
+        .YmaxSpace "10"
+        .ZminSpace "10"
+        .ZmaxSpace "10"
+    End With
+
+    With Boundary
+        .Xmin "expanded open"
+        .Xmax "expanded open"
+        .Ymin "expanded open"
+        .Ymax "expanded open"
+        .Zmin "expanded open"
+        .Zmax "expanded open"
+    End With
+
+    ' ---- Substrate material: Rogers RO3003 ----
+    With Material
+        .Reset
+        .Name "RO3003"
+        .Type "Normal"
+        .Epsilon "3.0"
+        .Mu "1.0"
+        .TanD "0.0013"
+        .TanDFreq "3.0"
+        .TanDGiven "True"
+        .TanDModel "ConstTanD"
+        .Colour "0.94", "0.82", "0.25"
+        .Transparency "0"
+        .Create
+    End With
+
+    ' ---- Substrate ----
+    ' Local frame: y = 0 at the feed/port edge, y increases toward the patch
+    With Brick
+        .Reset
+        .Name "Substrate"
+        .Component "Antenna"
+        .Material "RO3003"
+        .Xrange "-sub_w/2", "sub_w/2"
+        .Yrange "0", "sub_l"
+        .Zrange "0", "sub_h"
+        .Create
+    End With
+
+    ' ---- Partial ground plane (bottom copper, z=0) ----
+    With Brick
+        .Reset
+        .Name "Ground"
+        .Component "Antenna"
+        .Material "PEC"
+        .Xrange "-sub_w/2", "sub_w/2"
+        .Yrange "0", "gnd_l"
+        .Zrange "0", "0"
+        .Create
+    End With
+
+    ' ---- Feed line (top copper, z=sub_h) ----
+    With Brick
+        .Reset
+        .Name "Feed"
+        .Component "Antenna"
+        .Material "PEC"
+        .Xrange "-feed_w/2", "feed_w/2"
+        .Yrange "0", "feed_l"
+        .Zrange "sub_h", "sub_h"
+        .Create
+    End With
+
+    ' ---- Patch (top copper, z=sub_h) ----
+    With Brick
+        .Reset
+        .Name "Patch"
+        .Component "Antenna"
+        .Material "PEC"
+        .Xrange "-patch_w/2", "patch_w/2"
+        .Yrange "feed_l", "feed_l+patch_l"
+        .Zrange "sub_h", "sub_h"
+        .Create
+    End With
+
+    ' ---- Inset feed slots, cut from the patch's bottom edge ----
+    ' Leaves a central inset_gap-wide strip where the feed narrows into the patch
+    With Brick
+        .Reset
+        .Name "SlotL"
+        .Component "Antenna"
+        .Material "Vacuum"
+        .Xrange "-patch_w/2", "-inset_gap/2"
+        .Yrange "feed_l", "feed_l+inset_depth"
+        .Zrange "sub_h", "sub_h"
+        .Create
+    End With
+
+    With Brick
+        .Reset
+        .Name "SlotR"
+        .Component "Antenna"
+        .Material "Vacuum"
+        .Xrange "inset_gap/2", "patch_w/2"
+        .Yrange "feed_l", "feed_l+inset_depth"
+        .Zrange "sub_h", "sub_h"
+        .Create
+    End With
+
+    Solid.Subtract "Antenna:Patch", "Antenna:SlotL"
+    Solid.Subtract "Antenna:Patch", "Antenna:SlotR"
+
+    ' ---- Waveguide port at the feed edge (y = 0) ----
+    With Port
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .Coordinates "Free"
+        .Orientation "ymin"
+        .PortOnBound "False"
+        .Xrange "-5*feed_w", "5*feed_w"
+        .Yrange "0", "0"
+        .Zrange "-2*sub_h", "6*sub_h"
+        .Create
+    End With
+
+    ' ---- Frequency range: target band + margin ----
+    Solver.FrequencyRange "1.5", "4.5"
+
+    MsgBox "Geometry built for 2-4 GHz target." & Chr(10) & _
+           "Check before running: inset feed continuity, port size, mesh density."
+
+End Sub

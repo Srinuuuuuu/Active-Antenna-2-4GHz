@@ -1,0 +1,455 @@
+' ==========================================================================
+'  SIW-Based W-Band Magnetoelectric Dipole Antenna
+'  Deng, Li, Zhang, Sun, Zhou, "Design of SIW-Based W-Band Magnetoelectric
+'  Dipole Antenna for Active Phased Antenna Array"
+'
+'  Rewritten to match the PROVEN working macro architecture from
+'  Shukoor_VHF_UHF_Monopole_1.mcs (confirmed to run on this CST install):
+'    - Units via "With Units" block, not SetUnit
+'    - All geometry computed as plain VBA Doubles, then formatted to
+'      dot-decimal strings via S() before being handed to CST -- NOT
+'      built from live parameter-expression strings like "W1/2"
+'    - Corner-cut patches built as single closed polygons (Extrude +
+'      Pointlist), zero Booleans, mirroring the ground-plane notch
+'      technique in the reference file
+'    - Port sits ON the domain boundary (YminSpace = 0, PortOnBound
+'      True) rather than floating in open space -- this may be the
+'      real fix for the evanescent-mode / wrong-cutoff problem seen
+'      in the Learning Edition build
+'    - Symmetry set via Boundary.Xsymmetry, not a separate object
+'
+'  TO RESCALE: edit f_target below and re-run on a fresh project.
+'  Unlike a live-parameter build, this does NOT auto-rebuild if you
+'  retype a value in CST's own Parameter List -- the Parameter List
+'  here is for reference/display only. Change the source, re-run.
+'
+'  STATUS: geometry logic matches the manually-built, Fig.1(b)-checked
+'  model from the Learning Edition session. The waveguide port is the
+'  one part still under active debugging -- check Port Modes > e1 and
+'  Port Information > Cutoff Frequency immediately after running,
+'  BEFORE trusting any S11/VSWR/farfield result.
+' ==========================================================================
+
+Option Explicit
+
+Sub Main ()
+
+    ' ==================================================================
+    '  RESCALING DIAL + PAPER DIMENSIONS (Table I, mm, at f_ref)
+    ' ==================================================================
+    Dim f_ref As Double, f_target As Double, scale As Double
+    f_ref    = 99.0
+    f_target = 99.0          ' <-- EDIT THIS to rescale, then re-run
+    scale    = f_ref / f_target
+
+    Dim W1_0, L1_0, W2_0, L2_0, W3_0, L3_0, W4_0
+    Dim R_0, Dr_0, Ds_0, h_0, pvia_0, margin_0
+    W1_0 = 2.0    : L1_0 = 5.0
+    W2_0 = 1.22   : L2_0 = 0.3
+    W3_0 = 0.36   : L3_0 = 0.93
+    W4_0 = 0.24
+    R_0  = 0.1    : Dr_0 = 0.3   : Ds_0 = 0.1
+    h_0  = 0.254
+    pvia_0   = 0.3     ' SIW via pitch -- not given in paper, placeholder
+    margin_0 = 0.2     ' board footprint clearance beyond W1 for vias
+
+    ' ---- scaled working dimensions (plain Doubles) ----
+    Dim W1, L1, W2, L2, W3, L3, W4, R, Dr, Ds, h, pvia, margin
+    W1 = W1_0 * scale : L1 = L1_0 * scale
+    W2 = W2_0 * scale : L2 = L2_0 * scale
+    W3 = W3_0 * scale : L3 = L3_0 * scale
+    W4 = W4_0 * scale
+    R  = R_0  * scale : Dr = Dr_0 * scale : Ds = Ds_0 * scale
+    h  = h_0  * scale
+    pvia   = pvia_0   * scale
+    margin = margin_0 * scale
+
+    Dim epsr As Double, tanD As Double
+    epsr = 2.2 : tanD = 0.0009
+
+    ' ---- store resolved numbers for reference only (not live-linked) ----
+    StoreParameter "f_target", S(f_target)
+    StoreParameter "W1", S(W1)
+    StoreParameter "L1", S(L1)
+    StoreParameter "W2", S(W2)
+    StoreParameter "L2", S(L2)
+    StoreParameter "W3", S(W3)
+    StoreParameter "L3", S(L3)
+    StoreParameter "W4", S(W4)
+    StoreParameter "R",  S(R)
+    StoreParameter "Dr", S(Dr)
+    StoreParameter "Ds", S(Ds)
+    StoreParameter "h",  S(h)
+
+    ' ==================================================================
+    '  UNITS, MATERIAL, COMPONENTS
+    ' ==================================================================
+    With Units
+        .Geometry "mm"
+        .Frequency "ghz"
+        .Time "ns"
+    End With
+
+    With Material
+        .Reset
+        .Name "Rogers5880"
+        .Folder ""
+        .FrqType "all"
+        .Type "Normal"
+        .Epsilon S(epsr)
+        .Mu "1.0"
+        .Kappa "0.0"
+        .TanD S(tanD)
+        .TanDFreq "1.0"
+        .TanDGiven "True"
+        .TanDModel "ConstTanD"
+        .Colour "0.6", "0.8", "0.4"
+        .Transparency "0"
+        .Create
+    End With
+
+    Component.New "substrate"
+    Component.New "metal"
+
+    ' ==================================================================
+    '  SUBSTRATE LAYERS (footprint widened by margin for via clearance)
+    ' ==================================================================
+    Dim xlo, xhi
+    xlo = -(W1 / 2.0 + margin)
+    xhi =  (W1 / 2.0 + margin)
+
+    With Brick
+        .Reset
+        .Name "sub_lower"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange S(xlo), S(xhi)
+        .Yrange "0", S(L1)
+        .Zrange "0", S(h)
+        .Create
+    End With
+
+    With Brick
+        .Reset
+        .Name "sub_upper"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange S(xlo), S(xhi)
+        .Yrange "0", S(L1)
+        .Zrange S(h), S(2.0 * h)
+        .Create
+    End With
+
+    ' ==================================================================
+    '  BOTTOM GROUND (zero-thickness PEC sheet)
+    ' ==================================================================
+    With Brick
+        .Reset
+        .Name "gnd_bottom"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange S(xlo), S(xhi)
+        .Yrange "0", S(L1)
+        .Zrange "0", "0"
+        .Create
+    End With
+
+    ' ==================================================================
+    '  MIDDLE GROUND WITH H-SLOT
+    '  Built solid first, then three Boolean subtracts (H-slot is an
+    '  interior cutout, not touching the sheet's own edge, so it can't
+    '  be done as a single notched polygon the way the patches can).
+    ' ==================================================================
+    With Brick
+        .Reset
+        .Name "gnd_middle"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange S(xlo), S(xhi)
+        .Yrange "0", S(L1)
+        .Zrange S(h), S(h)
+        .Create
+    End With
+
+    Dim yc As Double
+    yc = L1 / 2.0
+
+    With Brick
+        .Reset
+        .Name "slot_bar1"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange S(-W2 / 2.0), S(W2 / 2.0)
+        .Yrange S(yc - L3 / 2.0 - L2), S(yc - L3 / 2.0)
+        .Zrange S(h), S(h)
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bar2"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange S(-W2 / 2.0), S(W2 / 2.0)
+        .Yrange S(yc + L3 / 2.0), S(yc + L3 / 2.0 + L2)
+        .Zrange S(h), S(h)
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bridge"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange S(-L2 / 2.0), S(L2 / 2.0)
+        .Yrange S(yc - L3 / 2.0), S(yc + L3 / 2.0)
+        .Zrange S(h), S(h)
+        .Create
+    End With
+
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar1"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar2"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bridge"
+
+    ' ==================================================================
+    '  FOUR CORNER-CUT PATCHES -- each a single 5-point polygon
+    '  (rectangle with one diagonal corner cut), extruded directly.
+    '  No Boolean operations, matching the reference file's approach.
+    ' ==================================================================
+    Dim i As Integer
+    Dim sx As Double, sy As Double
+    Dim px As Double, py As Double
+    Dim xminP As Double, xmaxP As Double, yminP As Double, ymaxP As Double
+    Dim p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y
+
+    For i = 0 To 3
+        Select Case i
+            Case 0 : sx =  1.0 : sy =  1.0   ' +x, +y quadrant
+            Case 1 : sx = -1.0 : sy =  1.0   ' -x, +y quadrant
+            Case 2 : sx = -1.0 : sy = -1.0   ' -x, -y quadrant
+            Case 3 : sx =  1.0 : sy = -1.0   ' +x, -y quadrant
+        End Select
+
+        px = sx * Dr
+        py = yc + sy * Dr
+
+        xminP = px - W3 / 2.0 : xmaxP = px + W3 / 2.0
+        yminP = py - L3 / 2.0 : ymaxP = py + L3 / 2.0
+
+        ' Five polygon points, always wound counter-clockwise, with
+        ' the corner facing the board center (x=0, y=yc) cut off.
+        If sx = 1.0 And sy = 1.0 Then
+            ' inner corner = (xminP, yminP)
+            p0x = xmaxP    : p0y = yminP
+            p1x = xminP + W4 : p1y = yminP
+            p2x = xminP    : p2y = yminP + W4
+            p3x = xminP    : p3y = ymaxP
+            p4x = xmaxP    : p4y = ymaxP
+        ElseIf sx = -1.0 And sy = 1.0 Then
+            ' inner corner = (xmaxP, yminP)
+            p0x = xminP    : p0y = yminP
+            p1x = xmaxP - W4 : p1y = yminP
+            p2x = xmaxP    : p2y = yminP + W4
+            p3x = xmaxP    : p3y = ymaxP
+            p4x = xminP    : p4y = ymaxP
+        ElseIf sx = -1.0 And sy = -1.0 Then
+            ' inner corner = (xmaxP, ymaxP)
+            p0x = xminP    : p0y = yminP
+            p1x = xmaxP    : p1y = yminP
+            p2x = xmaxP    : p2y = ymaxP - W4
+            p3x = xmaxP - W4 : p3y = ymaxP
+            p4x = xminP    : p4y = ymaxP
+        Else
+            ' sx = 1, sy = -1 : inner corner = (xminP, ymaxP)
+            p0x = xminP    : p0y = yminP
+            p1x = xmaxP    : p1y = yminP
+            p2x = xmaxP    : p2y = ymaxP
+            p3x = xminP + W4 : p3y = ymaxP
+            p4x = xminP    : p4y = ymaxP - W4
+        End If
+
+        With Extrude
+            .Reset
+            .Name "patch" & i
+            .Component "metal"
+            .Material "PEC"
+            .Mode "Pointlist"
+            .Height "0.01"
+            .Twist "0.0"
+            .Taper "0.0"
+            .Origin "0", "0", S(2.0 * h)
+            .Uvector "1", "0", "0"
+            .Vvector "0", "1", "0"
+            .Point S(p0x), S(p0y)
+            .LineTo S(p1x), S(p1y)
+            .LineTo S(p2x), S(p2y)
+            .LineTo S(p3x), S(p3y)
+            .LineTo S(p4x), S(p4y)
+            .LineTo S(p0x), S(p0y)
+            .Create
+        End With
+
+        ' Blind feed via at this patch's own center -- position matters
+        ' electrically (impedance match + E/H dipole balance).
+        With Cylinder
+            .Reset
+            .Name "via_feed" & i
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius S(R)
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange S(h), S(2.0 * h)
+            .Xcenter S(px)
+            .Ycenter S(py)
+            .Create
+        End With
+    Next i
+
+    ' ==================================================================
+    '  SIW SIDEWALL VIAS (blind, lower substrate only)
+    ' ==================================================================
+    Dim nvia As Integer, j As Integer
+    nvia = Int(L1_0 / pvia_0)
+
+    For j = 0 To nvia
+        With Cylinder
+            .Reset
+            .Name "via_left" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius S(R)
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", S(h)
+            .Xcenter S(-(W1 / 2.0 - Ds))
+            .Ycenter S(j * pvia)
+            .Create
+        End With
+        With Cylinder
+            .Reset
+            .Name "via_right" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius S(R)
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", S(h)
+            .Xcenter S(W1 / 2.0 - Ds)
+            .Ycenter S(j * pvia)
+            .Create
+        End With
+    Next j
+
+    ' ==================================================================
+    '  BACKGROUND AND BOUNDARIES
+    '  YminSpace = 0 so the SIW feed end (y=0) sits ON the domain
+    '  boundary and the port becomes a proper on-boundary port --
+    '  mirrors the reference file's technique exactly.
+    ' ==================================================================
+    Dim pad As Double
+    pad = 5.0 * scale
+
+    With Background
+        .ResetBackground
+        .Type "Normal"
+        .XminSpace S(pad)
+        .XmaxSpace S(pad)
+        .YminSpace "0.0"
+        .YmaxSpace S(pad)
+        .ZminSpace S(pad)
+        .ZmaxSpace S(pad)
+        .ApplyInAllDirections "False"
+    End With
+
+    With Boundary
+        .Xmin "expanded open"
+        .Xmax "expanded open"
+        .Ymin "expanded open"
+        .Ymax "expanded open"
+        .Zmin "expanded open"
+        .Zmax "expanded open"
+        .Xsymmetry "magnetic"
+        .Ysymmetry "none"
+        .Zsymmetry "none"
+        .ApplyInAllDirections "False"
+    End With
+
+    ' ==================================================================
+    '  WAVEGUIDE PORT at y=0 (SIW feed end), on the domain boundary
+    ' ==================================================================
+    Dim portHalfW As Double
+    portHalfW = W1 / 2.0 - Ds + R
+
+    With Port
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .AdjustPolarization False
+        .PolarizationAngle "0.0"
+        .ReferencePlaneDistance "0"
+        .TextSize "50"
+        .Coordinates "Free"
+        .Orientation "ymin"
+        .PortOnBound "True"
+        .ClipPickedPortToBound "False"
+        .Xrange S(-portHalfW), S(portHalfW)
+        .Yrange "0", "0"
+        .Zrange "0", S(h)
+        .Create
+    End With
+
+    ' ==================================================================
+    '  FREQUENCY RANGE, FARFIELD MONITORS, SOLVER
+    '  Now on full/Pro license: back to Time Domain (matches the
+    '  reference file, gives the whole sweep in one run, no mesh cap).
+    ' ==================================================================
+    Dim Fmin As Double, Fmax As Double
+    Fmin = f_target * 87.5 / 99.0
+    Fmax = f_target * 110.0 / 99.0
+    Solver.FrequencyRange Fmin, Fmax
+
+    AddFarfield S(f_target * 88.0 / 99.0)
+    AddFarfield S(f_target)
+    AddFarfield S(f_target * 110.0 / 99.0)
+
+    With Solver
+        .CalculationType "TD-S"
+        .StimulationPort "1"
+        .StimulationMode "1"
+        .MeshAdaption False
+    End With
+
+    MsgBox "SIW ME-dipole built at f_target = " + S(f_target) + " GHz." _
+         + vbCrLf + vbCrLf _
+         + "Before trusting any result: check 2D/3D Results > Port Modes > " _
+         + "Port1 > e1 for a clean confined field pattern, and Port " _
+         + "Information > Cutoff Frequency (should be well below Fmin = " _
+         + S(Fmin) + " GHz). Then compare S11/VSWR and farfields against " _
+         + "Fig. 2-4 of the paper."
+
+End Sub
+
+
+' ==========================================================================
+'  HELPERS
+' ==========================================================================
+
+' Number to string, forced to a dot decimal separator (avoids locale-based
+' comma-decimal bugs on non-English Windows regional settings).
+Function S (v As Double) As String
+    Dim t As String, p As Integer
+    t = Format(v, "0.000000")
+    p = InStr(t, ",")
+    If p > 0 Then t = Left(t, p - 1) + "." + Mid(t, p + 1)
+    S = t
+End Function
+
+Sub AddFarfield (f As String)
+    With Monitor
+        .Reset
+        .Name "farfield (f=" + f + ")"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency f
+        .Create
+    End With
+End Sub

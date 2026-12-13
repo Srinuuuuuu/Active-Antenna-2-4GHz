@@ -1,0 +1,155 @@
+' ==========================================================================
+'  Ant. II -- Printed Rectangular Monopole (new topology for 2-4 GHz)
+'
+'  Why the switch: the coupled patch+T-probe topology (Ant. I) tops out at
+'  roughly 40-60% fractional bandwidth even with a 3rd (U-slot) resonance
+'  added -- we need 66.7% (2-4GHz is a 2:1 octave). That's a structural
+'  ceiling for resonant patches, not a tuning failure. Printed/planar
+'  monopole antennas routinely exceed this from a much simpler structure
+'  (literature: truncated-ground printed monopoles ~60% BW; disc/elliptical
+'  UWB monopoles 3.1-11GHz+), so this abandons the patch family entirely.
+'
+'  Sizing (equivalent cylindrical monopole approximation):
+'    r_eq = W_mono / (2*pi),  h_eq = H_mono
+'    f_L (GHz) ~= 75 / (h_eq + r_eq)   [dimensions in mm, quarter-wave rule]
+'  Targeting f_L ~ 1.8 GHz (margin below the 2GHz spec edge):
+'    W_mono = 40mm  -> r_eq = 6.4mm
+'    H_mono = 75/1.8 - 6.4 ~= 35mm
+'  This is a first-pass estimate from a standard approximation, not exact --
+'  verify and refine by sim, same as every dimension so far.
+'
+'  Structure: standard single-substrate printed monopole. Truncated ground
+'  plane and feed trace + monopole plate on opposite copper layers of one
+'  FR4 board -- no more elevated air-gap patch structure needed.
+'
+'  Key tuning knob going forward: ground_len (truncated ground length) and
+'  feed_gap (gap between ground edge and monopole base) are THE established
+'  bandwidth/matching knobs for this antenna family in the literature --
+'  much more predictable single-parameter behavior than the coupled-patch
+'  system was. Sweep ground_len next once this baseline is confirmed.
+' ==========================================================================
+
+Option Explicit
+
+Sub Main ()
+
+    ' 1. Dimensions
+    StoreParameter "board_x",    "60.0"  ' Board width
+    StoreParameter "board_y",    "55.0"  ' Board height
+    StoreParameter "hs",         "1.6"   ' Substrate thickness (FR-4)
+    StoreParameter "tc",         "0.035" ' Copper thickness
+    StoreParameter "ground_len", "15.0"  ' Truncated ground plane length -- SWEEP THIS NEXT
+    StoreParameter "feed_gap",   "1.0"   ' Gap between ground edge and monopole base
+    StoreParameter "wf",         "3.0"   ' Feed trace width (~50 ohm on 1.6mm FR4)
+    StoreParameter "w_mono",     "40.0"  ' Monopole plate width
+    StoreParameter "h_mono",     "35.0"  ' Monopole plate height (sets f_L ~1.8GHz)
+
+    ' 2. Environment Setup
+    With Units
+        .Geometry "mm"
+        .Frequency "ghz"
+        .Time "ns"
+    End With
+
+    ' 3. Materials (Orange Copper, Green FR4)
+    With Material
+        .Reset
+        .Name "Copper (pure)"
+        .Type "Lossy metal"
+        .Mu "1.0"
+        .Sigma "5.96e7"
+        .Colour "1.0", "0.6", "0.0"
+        .Create
+    End With
+
+    With Material
+        .Reset
+        .Name "FR4"
+        .Type "Normal"
+        .Epsilon "4.4"
+        .TanD "0.02"
+        .TanDFreq "3.0"
+        .Colour "0.2", "0.6", "0.2"
+        .Transparency "50"
+        .Create
+    End With
+
+    Component.New "component1"
+
+    ' 4. Substrate (FR4)
+    With Brick
+        .Reset
+        .Name "substrate"
+        .Component "component1"
+        .Material "FR4"
+        .Xrange "-board_x/2", "board_x/2"
+        .Yrange "0", "board_y"
+        .Zrange "0", "hs"
+        .Create
+    End With
+
+    ' 5. Truncated Ground Plane (bottom copper layer)
+    With Brick
+        .Reset
+        .Name "ground"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-board_x/2", "board_x/2"
+        .Yrange "0", "ground_len"
+        .Zrange "-tc", "0"
+        .Create
+    End With
+
+    ' 6. Feed Line (top copper layer, runs from board edge up to the monopole)
+    With Brick
+        .Reset
+        .Name "feed"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-wf/2", "wf/2"
+        .Yrange "0", "ground_len+feed_gap"
+        .Zrange "hs", "hs+tc"
+        .Create
+    End With
+
+    ' 7. Monopole Plate (top copper layer)
+    With Brick
+        .Reset
+        .Name "monopole"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-w_mono/2", "w_mono/2"
+        .Yrange "ground_len+feed_gap", "ground_len+feed_gap+h_mono"
+        .Zrange "hs", "hs+tc"
+        .Create
+    End With
+
+    ' 8. Discrete Port (50 Ohms) -- vertical, at board edge, bridging ground
+    '    plane (bottom layer) to feed trace (top layer), representing the
+    '    coax/SMA launch
+    With DiscretePort
+        .Reset
+        .PortNumber "1"
+        .Type "SParameter"
+        .Impedance "50.0"
+        .SetP1 "False", "0", "0", "-tc/2"
+        .SetP2 "False", "0", "0", "hs+tc/2"
+        .Monitor "True"
+        .Create
+    End With
+
+    ' 9. Boundaries and Frequency Range
+    With Boundary
+        .Xmin "open"
+        .Xmax "open"
+        .Ymin "open"
+        .Ymax "open"
+        .Zmin "open"
+        .Zmax "open"
+    End With
+
+    Solver.FrequencyRange "1.0", "5.0"
+
+    MsgBox "Ant. II Printed Monopole (v1) Built Successfully!"
+
+End Sub

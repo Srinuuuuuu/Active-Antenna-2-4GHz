@@ -1,0 +1,165 @@
+' ==========================================================================
+'  Ant. I -- Baseline for parameter sweep (= Iteration 2 dimensions)
+'
+'  Iteration 3 (l0=24.0, l3=9.0, g2=1.5) wrecked the match entirely --
+'  both dips fell to only -8.5dB / -6.9dB. Diagnosis: shrinking l0 by 16%
+'  likely moved the patch's radiation resistance away from what the probe
+'  feed was tuned against (a REAL/resistive mismatch), on top of an
+'  over-tightened coupling. This is a step back from a dead end.
+'
+'  This file restores Iteration 2's dimensions -- the last point where the
+'  real-part match was genuinely good (-18.5dB and -21.5dB dips). Use this
+'  as the fixed base and run CST's built-in Parameter Sweep on g2 ALONE
+'  (e.g. 0.5mm to 4.0mm in 0.5mm steps, everything else fixed) to see
+'  whether tightening coupling alone can close the mid-band notch without
+'  degrading the dip depths, before attempting another combined redesign.
+' ==========================================================================
+
+Option Explicit
+
+Sub Main ()
+
+    ' 1. Baseline Dimensions (= Iteration 2, known-good real-part match)
+    StoreParameter "l0", "28.7"     ' Patch side length
+    StoreParameter "l3", "6.3"      ' T-stub crossbar length
+    StoreParameter "w1", "1.2"      ' T-stub stem width
+    StoreParameter "w3", "1.2"      ' T-stub crossbar width
+    StoreParameter "g1", "1.2"      ' Sidewall-to-stem gap (Port location)
+    StoreParameter "g2", "2.5"      ' Stub-to-patch coupling gap -- SWEEP THIS: try 0.5 to 4.0mm in 0.5mm steps
+    StoreParameter "h",  "15.0"     ' Total profile height
+    StoreParameter "hs", "1.6"      ' Substrate thickness (FR-4)
+    StoreParameter "tc", "0.035"    ' Copper thickness
+    StoreParameter "board_x", "65.0"' Ground plane width
+    StoreParameter "board_y", "65.0"' Ground plane length
+    StoreParameter "patch_y0", "18.0"' Patch bottom-edge position
+
+    ' 2. Environment Setup
+    With Units
+        .Geometry "mm"
+        .Frequency "ghz"
+        .Time "ns"
+    End With
+
+    ' 3. Materials (Orange Copper, Green FR4)
+    With Material
+        .Reset
+        .Name "Copper (pure)"
+        .Type "Lossy metal"
+        .Mu "1.0"
+        .Sigma "5.96e7"
+        .Colour "1.0", "0.6", "0.0"
+        .Create
+    End With
+
+    With Material
+        .Reset
+        .Name "FR4"
+        .Type "Normal"
+        .Epsilon "4.4"
+        .TanD "0.02"
+        .TanDFreq "3.0"
+        .Colour "0.2", "0.6", "0.2"
+        .Transparency "50"
+        .Create
+    End With
+
+    Component.New "component1"
+
+    ' 4. Ground Plane
+    With Brick
+        .Reset
+        .Name "ground"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-board_x/2", "board_x/2"
+        .Yrange "0", "board_y"
+        .Zrange "-tc", "0"
+        .Create
+    End With
+
+    ' 5. Substrate (FR4)
+    With Brick
+        .Reset
+        .Name "substrate"
+        .Component "component1"
+        .Material "FR4"
+        .Xrange "-board_x/2", "board_x/2"
+        .Yrange "0", "board_y"
+        .Zrange "h-hs", "h"
+        .Create
+    End With
+
+    ' 6. Vertical Sidewall (Mirror plane)
+    With Brick
+        .Reset
+        .Name "sidewall"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-board_x/2", "board_x/2"
+        .Yrange "0", "0"
+        .Zrange "0", "h"
+        .Create
+    End With
+
+    ' 7. Patch
+    With Brick
+        .Reset
+        .Name "patch"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-l0/2", "l0/2"
+        .Yrange "patch_y0", "patch_y0+l0"
+        .Zrange "h", "h+tc"
+        .Create
+    End With
+
+    ' 8. T-Stub Stem & Crossbar
+    With Brick
+        .Reset
+        .Name "stub_stem"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-w1/2", "w1/2"
+        .Yrange "g1", "patch_y0-g2-w3"
+        .Zrange "h-hs-tc", "h-hs"
+        .Create
+    End With
+
+    With Brick
+        .Reset
+        .Name "stub_crossbar"
+        .Component "component1"
+        .Material "Copper (pure)"
+        .Xrange "-l3/2", "l3/2"
+        .Yrange "patch_y0-g2-w3", "patch_y0-g2"
+        .Zrange "h-hs-tc", "h-hs"
+        .Create
+    End With
+
+    ' 9. Discrete Port (50 Ohms)
+    With DiscretePort
+        .Reset
+        .PortNumber "1"
+        .Type "SParameter"
+        .Impedance "50.0"
+        .SetP1 "False", "0", "0",  "h-hs-tc/2"
+        .SetP2 "False", "0", "g1", "h-hs-tc/2"
+        .Monitor "True"
+        .Create
+    End With
+
+    ' 10. Boundaries and Target Frequency Range
+    With Boundary
+        .Xmin "open"
+        .Xmax "open"
+        .Ymin "open"
+        .Ymax "open"
+        .Zmin "open"
+        .Zmax "open"
+    End With
+
+    Solver.FrequencyRange "1.5", "5.0"
+
+    MsgBox "Baseline (Iteration 2 dims) Built -- ready for g2 parameter sweep"
+
+End Sub

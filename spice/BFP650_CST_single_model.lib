@@ -1,0 +1,18 @@
+* BFP650 - CST DEVICE MODEL LIBRARY SINGLE-MODEL IMPORT
+* Simplified intrinsic NPN model extracted from the previous preview file.
+* This file deliberately contains ONE .MODEL statement and NO .SUBCKT.
+* Model is chip-only; no SOT-343 package parasitics and not RF validated.
+* Connect a CST NPN BJT symbol with model BFP650_CST_INTRINSIC.
+* BJT terminal order C B E (Collector Base Emitter).
+* Not for physical implementation or definitive 2-4 GHz NIC stability evaluation.
+*
+.MODEL BFP650_CST_INTRINSIC NPN (
++ IS=0.61f BF=450 NF=1.025 VAF=1000 IKF=0.47
++ ISE=62f NE=2 BR=42 NR=1 VAR=2 IKR=18m ISC=700f NC=1.8
++ RB=1.036 RBM=0.895 IRB=4.548m RC=1.006 RE=0.2
++ CJE=682.5f VJE=0.8 MJE=0.3 TF=1.9p XTF=10
++ VTF=1.5 ITF=1.25 PTF=0
++ CJC=204.6f VJC=0.6 MJC=0.5 XCJC=1
++ TR=0.2n CJS=294.9f VJS=0.6 MJS=0.27
++ XTI=3 EG=1.078 FC=0.8 KF=2.441e-11 AF=2 XTB=-1.42 TNOM=25
++ )

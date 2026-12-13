@@ -1,0 +1,329 @@
+' ==========================================================================
+'  Printed disc monopole (topology of Shukoor et al., IEEE AWPL 2024, Fig. 2)
+'  in a FIXED 100 x 50 mm board, built as EDITABLE HISTORY ENTRIES.
+'
+'  Same architecture as Ant_I_Baseline_v2_coax.mcs: StoreParameter once, then
+'  every step goes in through AddToHistory with parameter NAMES inside the
+'  strings. Every dimension below lives in the Parameter List -- change it,
+'  press Update, and the model rebuilds. You can also double-click any entry
+'  in the History List and edit it, exactly like the patch antenna.
+'
+'  Stack (z):  ground  -tc..0 | FR4  0..hs | radiator  hs..hs+tc
+'  Feed edge at x = 0 (waveguide port on the board edge), tail ends at x = board_L.
+'
+'  VARIANT (set vsel in Main, then run on a FRESH project):
+'     1 = plain monopole (baseline)
+'     2 = + radiator edge corrugation   (review paper, "Corrugation", Fig. 14)
+'     3 = + ground slits                (review paper, "Engineered ground plane", Fig. 3)
+'     4 = both 2 and 3
+'  Run 1 first and keep its S11: it is the reference the others are judged against.
+'
+'  Radiator = disc (radius board_W/2) + rectangular tail to the board end + feed
+'  line, minus two stacked notches per side (the paper's staircase). Notch size
+'  is given as FRACTIONS of the disc radius, so the staircase rescales with
+'  board_W automatically (fractions measured from the verified 36.32 mm design).
+'
+'  Defaults = verified 2-4 GHz design uniformly scaled by 50/36.32 = 1.377 so the
+'  disc fills the 50 mm width, plus the tail stretched to the 100 mm board length.
+'  Tail length is NOT a free parameter: it is whatever is left of board_L.
+'
+'  50-ohm check: w1/hs = 1.88 reproduced Zref = 50.2 ohm in your CST run. If you
+'  change hs, change w1 with it (w1 = 1.88*hs).
+'
+'  KEEP THESE TRUE when you edit (the model has no clip tool, by design --
+'  a Boolean on a non-overlapping tool is the one thing that can fail on rebuild):
+'     board_L  >= l2 + board_W          (disc must fit inside the board length)
+'     l6       <  l2                    (ground ends before the disc starts)
+'     l5       <  l6                    (slot has positive length)
+'     slot_x0  >  l2 + board_W/2        (corrugation slots sit in the tail, not the disc)
+'     slot_x0 + 2*slot_pitch + slot_w <= board_L
+'     slot_l   <  board_W/2 - 3         (leave a solid centre strip)
+'     slit_l   <  l6 - l5               (slits stop short of the chamfer)
+'     slit_dy + g/2 < l7/2              (slits stay on the straight edge)
+'  I checked all four variants with these defaults: radiator and ground are each
+'  ONE connected piece and everything is inside the 100 x 50 board. The notch
+'  construction matches the verified 2-4 GHz polygon to 0.002 mm after scaling.
+'
+'  NOT simulated here: all corrugation / slit sizes are starting points for a
+'  sweep, not optimised values.
+' ==========================================================================
+
+Option Explicit
+
+Function Q(s As String) As String
+    Q = Chr(34) & s & Chr(34)
+End Function
+
+Sub AddBrick(nm As String, comp As String, mat As String, x1 As String, x2 As String, y1 As String, y2 As String, z1 As String, z2 As String)
+    Dim c As String
+    c = "With Brick" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q(nm) & vbLf
+    c = c & ".Component " & Q(comp) & vbLf
+    c = c & ".Material " & Q(mat) & vbLf
+    c = c & ".Xrange " & Q(x1) & ", " & Q(x2) & vbLf
+    c = c & ".Yrange " & Q(y1) & ", " & Q(y2) & vbLf
+    c = c & ".Zrange " & Q(z1) & ", " & Q(z2) & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define brick: " & comp & ":" & nm, c
+End Sub
+
+Sub AddCyl(nm As String, comp As String, mat As String, rOut As String, rIn As String, z1 As String, z2 As String, xc As String, yc As String)
+    Dim c As String
+    c = "With Cylinder" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q(nm) & vbLf
+    c = c & ".Component " & Q(comp) & vbLf
+    c = c & ".Material " & Q(mat) & vbLf
+    c = c & ".OuterRadius " & Q(rOut) & vbLf
+    c = c & ".InnerRadius " & Q(rIn) & vbLf
+    c = c & ".Axis " & Q("z") & vbLf
+    c = c & ".Zrange " & Q(z1) & ", " & Q(z2) & vbLf
+    c = c & ".Xcenter " & Q(xc) & vbLf
+    c = c & ".Ycenter " & Q(yc) & vbLf
+    c = c & ".Segments " & Q("0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define cylinder: " & comp & ":" & nm, c
+End Sub
+
+Sub AddBool(op As String, a As String, b As String)
+    AddToHistory "boolean " & LCase(op) & ": " & a & " / " & b, "Solid." & op & " " & Q("component1:" & a) & ", " & Q("component1:" & b)
+End Sub
+
+Sub Main ()
+
+    Dim vsel As Integer
+    vsel = 2
+
+    ' ---------------- 1. Parameters (all editable) ----------------
+    ' board (FIXED by the project)
+    StoreParameter "board_L", "100.0"
+    StoreParameter "board_W", "50.0"
+    ' stack-up
+    StoreParameter "hs", "0.5"
+    StoreParameter "tc", "0.035"
+    ' feed line
+    StoreParameter "w1", "0.94"
+    StoreParameter "l2", "21.88"
+    ' staircase notches (fractions of disc radius board_W/2)
+    StoreParameter "nA_kx", "0.7345"
+    StoreParameter "nA_y0", "0.5260"
+    StoreParameter "nB_kx", "0.5252"
+    StoreParameter "nB_y0", "0.6872"
+    ' partial ground (paper l5, l6, l7, g scaled by 1.377)
+    StoreParameter "l5", "11.0"
+    StoreParameter "l6", "18.75"
+    StoreParameter "l7", "31.25"
+    StoreParameter "g",  "0.97"
+    ' variant 2: radiator edge corrugation (3 slots on each long edge)
+    StoreParameter "slot_w", "1.0"
+    StoreParameter "slot_l", "9.0"
+    StoreParameter "slot_x0", "56.0"
+    StoreParameter "slot_pitch", "14.0"
+    ' variant 3: ground slits beside the main slot
+    StoreParameter "slit_l", "6.0"
+    StoreParameter "slit_dy", "7.5"
+
+    Dim c As String
+
+    ' ---------------- 2. Units ----------------
+    c = "With Units" & vbLf
+    c = c & ".Geometry " & Q("mm") & vbLf
+    c = c & ".Frequency " & Q("ghz") & vbLf
+    c = c & ".Time " & Q("ns") & vbLf
+    c = c & "End With"
+    AddToHistory "define units", c
+
+    ' ---------------- 3. Materials ----------------
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("Copper (pure)") & vbLf
+    c = c & ".Type " & Q("Lossy metal") & vbLf
+    c = c & ".Mu " & Q("1.0") & vbLf
+    c = c & ".Sigma " & Q("5.96e7") & vbLf
+    c = c & ".Colour " & Q("1.0") & ", " & Q("0.6") & ", " & Q("0.0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: Copper (pure)", c
+
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("FR4") & vbLf
+    c = c & ".Type " & Q("Normal") & vbLf
+    c = c & ".Epsilon " & Q("4.4") & vbLf
+    c = c & ".TanD " & Q("0.02") & vbLf
+    c = c & ".TanDFreq " & Q("1.0") & vbLf
+    c = c & ".Colour " & Q("0.2") & ", " & Q("0.6") & ", " & Q("0.2") & vbLf
+    c = c & ".Transparency " & Q("50") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: FR4", c
+
+    ' ---------------- 4. Component ----------------
+    c = "Component.New " & Q("component1")
+    AddToHistory "new component: component1", c
+
+    ' ---------------- 5. Substrate ----------------
+    AddBrick "substrate", "component1", "FR4", "0", "board_L", "0", "board_W", "0", "hs"
+
+    ' ---------------- 6. Radiator ----------------
+    ' disc, tail (disc centre to board end), feed line (overlaps the disc by w1)
+    AddCyl "disc", "component1", "Copper (pure)", "board_W/2", "0", "hs", "hs+tc", "l2+board_W/2", "board_W/2"
+    AddBrick "tail", "component1", "Copper (pure)", "l2+board_W/2", "board_L", "0", "board_W", "hs", "hs+tc"
+    AddBrick "feed", "component1", "Copper (pure)", "0", "l2+w1", "board_W/2-w1/2", "board_W/2+w1/2", "hs", "hs+tc"
+    AddBool "Add", "disc", "tail"
+    AddBool "Add", "disc", "feed"
+
+    ' staircase notches: wall x = l2 + Rd*(1-k), start y = W/2 +- Rd*y0
+    AddBrick "nA_up", "component1", "Copper (pure)", "0", "l2+board_W/2*(1-nA_kx)", "board_W/2*(1+nA_y0)", "board_W/2*(1+nB_y0)", "hs", "hs+tc"
+    AddBrick "nB_up", "component1", "Copper (pure)", "0", "l2+board_W/2*(1-nB_kx)", "board_W/2*(1+nB_y0)", "board_W+1", "hs", "hs+tc"
+    AddBrick "nA_dn", "component1", "Copper (pure)", "0", "l2+board_W/2*(1-nA_kx)", "board_W/2*(1-nB_y0)", "board_W/2*(1-nA_y0)", "hs", "hs+tc"
+    AddBrick "nB_dn", "component1", "Copper (pure)", "0", "l2+board_W/2*(1-nB_kx)", "-1", "board_W/2*(1-nB_y0)", "hs", "hs+tc"
+    AddBool "Subtract", "disc", "nA_up"
+    AddBool "Subtract", "disc", "nB_up"
+    AddBool "Subtract", "disc", "nA_dn"
+    AddBool "Subtract", "disc", "nB_dn"
+
+    ' ---- variant 2 / 4: corrugation slots cut in from both long edges ----
+    If vsel = 2 Or vsel = 4 Then
+        AddBrick "slotT1", "component1", "Copper (pure)", "slot_x0", "slot_x0+slot_w", "board_W-slot_l", "board_W+1", "hs", "hs+tc"
+        AddBrick "slotT2", "component1", "Copper (pure)", "slot_x0+slot_pitch", "slot_x0+slot_pitch+slot_w", "board_W-slot_l", "board_W+1", "hs", "hs+tc"
+        AddBrick "slotT3", "component1", "Copper (pure)", "slot_x0+2*slot_pitch", "slot_x0+2*slot_pitch+slot_w", "board_W-slot_l", "board_W+1", "hs", "hs+tc"
+        AddBrick "slotB1", "component1", "Copper (pure)", "slot_x0", "slot_x0+slot_w", "-1", "slot_l", "hs", "hs+tc"
+        AddBrick "slotB2", "component1", "Copper (pure)", "slot_x0+slot_pitch", "slot_x0+slot_pitch+slot_w", "-1", "slot_l", "hs", "hs+tc"
+        AddBrick "slotB3", "component1", "Copper (pure)", "slot_x0+2*slot_pitch", "slot_x0+2*slot_pitch+slot_w", "-1", "slot_l", "hs", "hs+tc"
+        AddBool "Subtract", "disc", "slotT1"
+        AddBool "Subtract", "disc", "slotT2"
+        AddBool "Subtract", "disc", "slotT3"
+        AddBool "Subtract", "disc", "slotB1"
+        AddBool "Subtract", "disc", "slotB2"
+        AddBool "Subtract", "disc", "slotB3"
+    End If
+
+    ' ---------------- 7. Partial ground (hexagon + edge slot) ----------------
+    c = "With Extrude" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("ground") & vbLf
+    c = c & ".Component " & Q("component1") & vbLf
+    c = c & ".Material " & Q("Copper (pure)") & vbLf
+    c = c & ".Mode " & Q("Pointlist") & vbLf
+    c = c & ".Height " & Q("tc") & vbLf
+    c = c & ".Twist " & Q("0.0") & vbLf
+    c = c & ".Taper " & Q("0.0") & vbLf
+    c = c & ".Origin " & Q("0") & ", " & Q("0") & ", " & Q("-tc") & vbLf
+    c = c & ".Uvector " & Q("1") & ", " & Q("0") & ", " & Q("0") & vbLf
+    c = c & ".Vvector " & Q("0") & ", " & Q("1") & ", " & Q("0") & vbLf
+    c = c & ".Point " & Q("0") & ", " & Q("0") & vbLf
+    c = c & ".LineTo " & Q("l5") & ", " & Q("0") & vbLf
+    c = c & ".LineTo " & Q("l6") & ", " & Q("(board_W-l7)/2") & vbLf
+    c = c & ".LineTo " & Q("l6") & ", " & Q("board_W/2-g/2") & vbLf
+    c = c & ".LineTo " & Q("l5") & ", " & Q("board_W/2-g/2") & vbLf
+    c = c & ".LineTo " & Q("l5") & ", " & Q("board_W/2+g/2") & vbLf
+    c = c & ".LineTo " & Q("l6") & ", " & Q("board_W/2+g/2") & vbLf
+    c = c & ".LineTo " & Q("l6") & ", " & Q("(board_W+l7)/2") & vbLf
+    c = c & ".LineTo " & Q("l5") & ", " & Q("board_W") & vbLf
+    c = c & ".LineTo " & Q("0") & ", " & Q("board_W") & vbLf
+    c = c & ".LineTo " & Q("0") & ", " & Q("0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define extrude: component1:ground", c
+
+    ' ---- variant 3 / 4: two extra slits beside the main slot ----
+    If vsel = 3 Or vsel = 4 Then
+        AddBrick "gslit1", "component1", "Copper (pure)", "l6-slit_l", "l6+1", "board_W/2+slit_dy-g/2", "board_W/2+slit_dy+g/2", "-tc", "0"
+        AddBrick "gslit2", "component1", "Copper (pure)", "l6-slit_l", "l6+1", "board_W/2-slit_dy-g/2", "board_W/2-slit_dy+g/2", "-tc", "0"
+        AddBool "Subtract", "ground", "gslit1"
+        AddBool "Subtract", "ground", "gslit2"
+    End If
+
+    ' ---------------- 8. Boundaries ----------------
+    ' Xmin = plain "open" with ZERO background space, so the boundary sits on the
+    ' board edge at x=0 and the port is solved on the real strip (Zref ~ 50 ohm).
+    ' "expanded open" here pushes the boundary into empty space and Zref reads 0.
+    c = "With Background" & vbLf
+    c = c & ".ResetBackground" & vbLf
+    c = c & ".Type " & Q("Normal") & vbLf
+    c = c & ".XminSpace " & Q("0.0") & vbLf
+    c = c & ".XmaxSpace " & Q("40.0") & vbLf
+    c = c & ".YminSpace " & Q("40.0") & vbLf
+    c = c & ".YmaxSpace " & Q("40.0") & vbLf
+    c = c & ".ZminSpace " & Q("40.0") & vbLf
+    c = c & ".ZmaxSpace " & Q("40.0") & vbLf
+    c = c & ".ApplyInAllDirections " & Q("False") & vbLf
+    c = c & "End With"
+    AddToHistory "define background", c
+
+    c = "With Boundary" & vbLf
+    c = c & ".Xmin " & Q("open") & vbLf
+    c = c & ".Xmax " & Q("expanded open") & vbLf
+    c = c & ".Ymin " & Q("expanded open") & vbLf
+    c = c & ".Ymax " & Q("expanded open") & vbLf
+    c = c & ".Zmin " & Q("expanded open") & vbLf
+    c = c & ".Zmax " & Q("expanded open") & vbLf
+    c = c & ".Xsymmetry " & Q("none") & vbLf
+    c = c & ".Ysymmetry " & Q("none") & vbLf
+    c = c & ".Zsymmetry " & Q("none") & vbLf
+    c = c & ".ApplyInAllDirections " & Q("False") & vbLf
+    c = c & "End With"
+    AddToHistory "define boundaries", c
+
+    ' ---------------- 9. Waveguide port on the feed edge (x = 0) ----------------
+    c = "With Port" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".PortNumber " & Q("1") & vbLf
+    c = c & ".NumberOfModes " & Q("1") & vbLf
+    c = c & ".AdjustPolarization " & Q("False") & vbLf
+    c = c & ".PolarizationAngle " & Q("0.0") & vbLf
+    c = c & ".ReferencePlaneDistance " & Q("0") & vbLf
+    c = c & ".TextSize " & Q("50") & vbLf
+    c = c & ".Coordinates " & Q("Free") & vbLf
+    c = c & ".Orientation " & Q("xmin") & vbLf
+    c = c & ".PortOnBound " & Q("True") & vbLf
+    c = c & ".ClipPickedPortToBound " & Q("False") & vbLf
+    c = c & ".Xrange " & Q("0") & ", " & Q("0") & vbLf
+    c = c & ".Yrange " & Q("board_W/2-(w1+12*hs)/2") & ", " & Q("board_W/2+(w1+12*hs)/2") & vbLf
+    c = c & ".Zrange " & Q("-tc") & ", " & Q("9*hs") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define port: 1", c
+
+    ' ---------------- 10. Frequency range and monitors ----------------
+    c = "Solver.FrequencyRange " & Q("0.2") & ", " & Q("4.5")
+    AddToHistory "define frequency range", c
+
+    c = "With Monitor" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("farfield (f=0.5)") & vbLf
+    c = c & ".Domain " & Q("Frequency") & vbLf
+    c = c & ".FieldType " & Q("Farfield") & vbLf
+    c = c & ".Frequency " & Q("0.5") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define monitor: farfield (f=0.5)", c
+
+    c = "With Monitor" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("farfield (f=1.0)") & vbLf
+    c = c & ".Domain " & Q("Frequency") & vbLf
+    c = c & ".FieldType " & Q("Farfield") & vbLf
+    c = c & ".Frequency " & Q("1.0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define monitor: farfield (f=1.0)", c
+
+    c = "With Monitor" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("farfield (f=3.0)") & vbLf
+    c = c & ".Domain " & Q("Frequency") & vbLf
+    c = c & ".FieldType " & Q("Farfield") & vbLf
+    c = c & ".Frequency " & Q("3.0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define monitor: farfield (f=3.0)", c
+
+    MsgBox "Monopole built (variant " & CStr(vsel) & ", board " & "100 x 50 mm)." & vbLf & _
+           "All dimensions are in the Parameter List -- edit and Update."
+
+End Sub

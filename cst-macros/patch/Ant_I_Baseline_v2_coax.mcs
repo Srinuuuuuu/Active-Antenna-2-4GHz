@@ -1,0 +1,189 @@
+' ==========================================================================
+'  Ant. I -- Baseline (Iteration 2 dims) with SMA COAX FEED FROM BELOW
+'  Discrete port removed. Coax: pin + PTFE + outer shell, waveguide port
+'  on the bottom face of the coax stub. All steps are editable history entries.
+'
+'  SMA parameters (PTFE-filled, ~50 ohm):
+'    sma_a = pin radius (1.27 mm dia), sma_b = PTFE outer radius (4.1 mm dia)
+'    sma_t = outer shell wall thickness, sma_L = coax stub length below ground
+'    feed_y = Y position of the pin (X = 0). Keep feed_y >= sma_b + sma_t
+'             so the ground-plane hole stays on the board.
+' ==========================================================================
+
+Option Explicit
+
+Function Q(s As String) As String
+    Q = Chr(34) & s & Chr(34)
+End Function
+
+Sub AddBrick(nm As String, comp As String, mat As String, x1 As String, x2 As String, y1 As String, y2 As String, z1 As String, z2 As String)
+    Dim c As String
+    c = "With Brick" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q(nm) & vbLf
+    c = c & ".Component " & Q(comp) & vbLf
+    c = c & ".Material " & Q(mat) & vbLf
+    c = c & ".Xrange " & Q(x1) & ", " & Q(x2) & vbLf
+    c = c & ".Yrange " & Q(y1) & ", " & Q(y2) & vbLf
+    c = c & ".Zrange " & Q(z1) & ", " & Q(z2) & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define brick: " & comp & ":" & nm, c
+End Sub
+
+Sub AddCyl(nm As String, comp As String, mat As String, rOut As String, rIn As String, z1 As String, z2 As String, xc As String, yc As String)
+    Dim c As String
+    c = "With Cylinder" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q(nm) & vbLf
+    c = c & ".Component " & Q(comp) & vbLf
+    c = c & ".Material " & Q(mat) & vbLf
+    c = c & ".OuterRadius " & Q(rOut) & vbLf
+    c = c & ".InnerRadius " & Q(rIn) & vbLf
+    c = c & ".Axis " & Q("z") & vbLf
+    c = c & ".Zrange " & Q(z1) & ", " & Q(z2) & vbLf
+    c = c & ".Xcenter " & Q(xc) & vbLf
+    c = c & ".Ycenter " & Q(yc) & vbLf
+    c = c & ".Segments " & Q("0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define cylinder: " & comp & ":" & nm, c
+End Sub
+
+Sub Main ()
+
+    ' 1. Baseline Dimensions (= Iteration 2)
+    StoreParameter "l0", "28.7"
+    StoreParameter "l3", "6.3"
+    StoreParameter "w1", "1.2"
+    StoreParameter "w3", "1.2"
+    StoreParameter "g1", "1.2"
+    StoreParameter "g2", "2.5"
+    StoreParameter "h",  "15.0"
+    StoreParameter "hs", "1.6"
+    StoreParameter "tc", "0.035"
+    StoreParameter "board_x", "65.0"
+    StoreParameter "board_y", "65.0"
+    StoreParameter "patch_y0", "18.0"
+
+    ' SMA / coax parameters
+    StoreParameter "sma_a", "0.635"
+    StoreParameter "sma_b", "2.05"
+    StoreParameter "sma_t", "0.3"
+    StoreParameter "sma_L", "5.0"
+    StoreParameter "feed_y", "2.5"
+
+    Dim c As String
+
+    ' 2. Units
+    c = "With Units" & vbLf
+    c = c & ".Geometry " & Q("mm") & vbLf
+    c = c & ".Frequency " & Q("ghz") & vbLf
+    c = c & ".Time " & Q("ns") & vbLf
+    c = c & "End With"
+    AddToHistory "define units", c
+
+    ' 3. Materials
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("Copper (pure)") & vbLf
+    c = c & ".Type " & Q("Lossy metal") & vbLf
+    c = c & ".Mu " & Q("1.0") & vbLf
+    c = c & ".Sigma " & Q("5.96e7") & vbLf
+    c = c & ".Colour " & Q("1.0") & ", " & Q("0.6") & ", " & Q("0.0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: Copper (pure)", c
+
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("FR4") & vbLf
+    c = c & ".Type " & Q("Normal") & vbLf
+    c = c & ".Epsilon " & Q("4.4") & vbLf
+    c = c & ".TanD " & Q("0.02") & vbLf
+    c = c & ".TanDFreq " & Q("3.0") & vbLf
+    c = c & ".Colour " & Q("0.2") & ", " & Q("0.6") & ", " & Q("0.2") & vbLf
+    c = c & ".Transparency " & Q("50") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: FR4", c
+
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("PTFE") & vbLf
+    c = c & ".Type " & Q("Normal") & vbLf
+    c = c & ".Epsilon " & Q("2.1") & vbLf
+    c = c & ".TanD " & Q("0.0002") & vbLf
+    c = c & ".TanDFreq " & Q("3.0") & vbLf
+    c = c & ".Colour " & Q("0.9") & ", " & Q("0.9") & ", " & Q("0.9") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: PTFE", c
+
+    ' 4. Component
+    c = "Component.New " & Q("component1")
+    AddToHistory "new component: component1", c
+
+    ' 5-9. Antenna geometry
+    AddBrick "ground", "component1", "Copper (pure)", "-board_x/2", "board_x/2", "0", "board_y", "-tc", "0"
+    AddBrick "substrate", "component1", "FR4", "-board_x/2", "board_x/2", "0", "board_y", "h-hs", "h"
+    AddBrick "sidewall", "component1", "Copper (pure)", "-board_x/2", "board_x/2", "0", "0", "0", "h"
+    AddBrick "patch", "component1", "Copper (pure)", "-l0/2", "l0/2", "patch_y0", "patch_y0+l0", "h", "h+tc"
+    AddBrick "stub_stem", "component1", "Copper (pure)", "-w1/2", "w1/2", "g1", "patch_y0-g2-w3", "h-hs-tc", "h-hs"
+    AddBrick "stub_crossbar", "component1", "Copper (pure)", "-l3/2", "l3/2", "patch_y0-g2-w3", "patch_y0-g2", "h-hs-tc", "h-hs"
+
+    ' 10. SMA coax feed (from below)
+    ' 10a. Hole in ground plane (temporary tool cylinder, then subtract)
+    AddCyl "ghole", "component1", "Copper (pure)", "sma_b", "0", "-tc", "0", "0", "feed_y"
+    AddToHistory "boolean subtract: ground - ghole", "Solid.Subtract " & Q("component1:ground") & ", " & Q("component1:ghole")
+
+    ' 10b. PTFE dielectric: fills the hole and runs down the coax stub
+    AddCyl "sma_ptfe", "component1", "PTFE", "sma_b", "sma_a", "-sma_L", "0", "0", "feed_y"
+
+    ' 10c. Outer conductor (shell), touches ground underside
+    AddCyl "sma_shell", "component1", "Copper (pure)", "sma_b+sma_t", "sma_b", "-sma_L", "-tc", "0", "feed_y"
+
+    ' 10d. Centre pin, from stub bottom up to the middle of the T-stub copper
+    AddCyl "sma_pin", "component1", "Copper (pure)", "sma_a", "0", "-sma_L", "h-hs-tc/2", "0", "feed_y"
+
+    ' 10e. Waveguide port on the bottom face of the coax stub
+    c = "With Port" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".PortNumber " & Q("1") & vbLf
+    c = c & ".NumberOfModes " & Q("1") & vbLf
+    c = c & ".AdjustPolarization " & Q("False") & vbLf
+    c = c & ".PolarizationAngle " & Q("0.0") & vbLf
+    c = c & ".ReferencePlaneDistance " & Q("0") & vbLf
+    c = c & ".TextSize " & Q("50") & vbLf
+    c = c & ".Coordinates " & Q("Free") & vbLf
+    c = c & ".Orientation " & Q("zmin") & vbLf
+    c = c & ".PortOnBound " & Q("False") & vbLf
+    c = c & ".ClipPickedPortToBound " & Q("False") & vbLf
+    c = c & ".Xrange " & Q("-(sma_b+sma_t)") & ", " & Q("(sma_b+sma_t)") & vbLf
+    c = c & ".Yrange " & Q("feed_y-(sma_b+sma_t)") & ", " & Q("feed_y+(sma_b+sma_t)") & vbLf
+    c = c & ".Zrange " & Q("-sma_L") & ", " & Q("-sma_L") & vbLf
+    c = c & ".XrangeAdd " & Q("0.0") & ", " & Q("0.0") & vbLf
+    c = c & ".YrangeAdd " & Q("0.0") & ", " & Q("0.0") & vbLf
+    c = c & ".ZrangeAdd " & Q("0.0") & ", " & Q("0.0") & vbLf
+    c = c & ".SingleEnded " & Q("True") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define port: 1", c
+
+    ' 11. Boundaries and frequency range
+    c = "With Boundary" & vbLf
+    c = c & ".Xmin " & Q("open") & vbLf
+    c = c & ".Xmax " & Q("open") & vbLf
+    c = c & ".Ymin " & Q("open") & vbLf
+    c = c & ".Ymax " & Q("open") & vbLf
+    c = c & ".Zmin " & Q("open") & vbLf
+    c = c & ".Zmax " & Q("open") & vbLf
+    c = c & "End With"
+    AddToHistory "define boundaries", c
+
+    c = "Solver.FrequencyRange " & Q("1.5") & ", " & Q("5.0")
+    AddToHistory "define frequency range", c
+
+    MsgBox "Built: antenna + SMA coax feed (port 1 on coax bottom face)"
+
+End Sub

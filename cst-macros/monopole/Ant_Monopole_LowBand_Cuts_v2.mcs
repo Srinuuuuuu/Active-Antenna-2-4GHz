@@ -1,0 +1,88 @@
+' ============================================================
+' Ant_Monopole_LowBand_Cuts_v2.mcs
+' Adds 8 alternating (serpentine) cuts to component1:disc and
+' sets the solver up for 0.3-1.2 GHz.
+'
+' ASSUMES (from your history export):
+'   - disc + tail + feed + nA/nB notches already exist
+'   - params board_W, board_L, hs, tc already defined
+'     (v2 no longer needs l2 / w1)
+'   - the old slotT1..8 / slotB1..8 items are NOT active
+'     (delete those bricks + subtracts first if they are)
+'
+' Cuts alternate: even ones come from the top edge (+y),
+' odd ones from the bottom edge (-y), so current has to
+' snake through the copper (longer path = lower frequency).
+'
+' Optimizer params: ms_x0, ms_pitch, ms_w, ms_lT, ms_lB
+' Keep ms_lT, ms_lB <= 40 and ms_x0 >= (disc left edge + 13) so the disc is
+' never cut in two (S11 ~ 0 dB means it got severed).
+' Keep ms_x0 + 7*ms_pitch + ms_w inside the board length.
+' ============================================================
+Option Explicit
+
+Sub Main
+
+    ' ---------- parameters (all numeric -> optimizer can use them) ----------
+    StoreDoubleParameter "ms_x0",    25    ' absolute x of first cut (mm from board left edge)
+    StoreDoubleParameter "ms_pitch",  8    ' spacing between cuts along x
+    StoreDoubleParameter "ms_w",      2.5  ' cut width (keep >= 1.5, thin cuts couple)
+    StoreDoubleParameter "ms_lT",    36    ' depth of cuts from the top edge
+    StoreDoubleParameter "ms_lB",    36    ' depth of cuts from the bottom edge
+
+    Dim k As Integer
+    Dim sName As String
+    Dim sX As String
+    Dim sCmd As String
+
+    For k = 0 To 7
+
+        sName = "ms" & (k + 1)
+        sX = "ms_x0+" & k & "*ms_pitch"
+
+        sCmd = ""
+        sCmd = sCmd & "With Brick" & vbLf
+        sCmd = sCmd & ".Reset" & vbLf
+        sCmd = sCmd & ".Name """ & sName & """" & vbLf
+        sCmd = sCmd & ".Component ""component1""" & vbLf
+        sCmd = sCmd & ".Material ""Copper (pure)""" & vbLf
+        sCmd = sCmd & ".Xrange """ & sX & """, """ & sX & "+ms_w""" & vbLf
+        If (k Mod 2) = 0 Then
+            sCmd = sCmd & ".Yrange ""board_W-ms_lT"", ""board_W+1""" & vbLf
+        Else
+            sCmd = sCmd & ".Yrange ""-1"", ""ms_lB""" & vbLf
+        End If
+        sCmd = sCmd & ".Zrange ""hs"", ""hs+tc""" & vbLf
+        sCmd = sCmd & ".Create" & vbLf
+        sCmd = sCmd & "End With"
+        AddToHistory "define brick: component1:" & sName, sCmd
+
+        AddToHistory "boolean subtract: disc / " & sName, _
+            "Solid.Subtract ""component1:disc"", ""component1:" & sName & """"
+
+    Next k
+
+    ' ---------- solver setup for the low band ----------
+    AddToHistory "define frequency range", "Solver.FrequencyRange ""0.2"", ""1.5"""
+
+    ' out-of-band monitor off, in-band ones on (0.5 and 1.0 already exist)
+    AddToHistory "delete monitor: farfield (f=3.0)", "Monitor.Delete ""farfield (f=3.0)"""
+    AddFarfield "0.3"
+    AddFarfield "0.7"
+    AddFarfield "1.2"
+
+End Sub
+
+Sub AddFarfield(sF As String)
+    Dim s As String
+    s = ""
+    s = s & "With Monitor" & vbLf
+    s = s & ".Reset" & vbLf
+    s = s & ".Name ""farfield (f=" & sF & ")""" & vbLf
+    s = s & ".Domain ""Frequency""" & vbLf
+    s = s & ".FieldType ""Farfield""" & vbLf
+    s = s & ".Frequency """ & sF & """" & vbLf
+    s = s & ".Create" & vbLf
+    s = s & "End With"
+    AddToHistory "define monitor: farfield (f=" & sF & ")", s
+End Sub

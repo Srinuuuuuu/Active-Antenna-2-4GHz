@@ -1,0 +1,145 @@
+' ============================================================
+' Ant_Monopole_LowBand_Full_v1.mcs
+' Self-contained: defines ALL parameters, materials, the disc
+' monopole (disc + tail + feed + stair notches), 8 serpentine
+' cuts, partial ground, port, and the 0.2-1.5 GHz TD solver.
+'
+' RUN IN A NEW, EMPTY CST PROJECT (any template).
+'
+' !! The values marked GUESS below are my estimates - your
+' !! history export had no parameter values. If you can open
+' !! the project that gave the "cuts antenna" S11 plot, copy
+' !! its Parameter List values into the block below.
+' !! l5 and l6 (ground) are the most sensitive ones.
+'
+' Optimizer params: ms_x0, ms_pitch, ms_w, ms_lT, ms_lB
+' (optional later: l5, l6, g)
+' ============================================================
+Option Explicit
+
+' helper: ` -> quote, | -> new line, then add to history
+Sub H(sCap As String, sCode As String)
+    Dim s As String
+    s = Replace(sCode, "`", Chr(34))
+    s = Replace(s, "|", vbLf)
+    AddToHistory sCap, s
+End Sub
+
+Sub Main
+
+    ' ---------------- parameters ----------------
+    StoreDoubleParameter "board_L", 100    ' fixed board length
+    StoreDoubleParameter "board_W", 50     ' fixed board width
+    StoreDoubleParameter "hs",      1.6    ' GUESS substrate thickness
+    StoreDoubleParameter "tc",      0.035  ' GUESS copper thickness
+    StoreDoubleParameter "w1",      3      ' GUESS ~50 ohm microstrip width on 1.6 mm FR4
+    StoreDoubleParameter "l2",      12     ' GUESS feed length before disc tip
+    StoreDoubleParameter "g",       8      ' GUESS gap in ground wings
+    StoreDoubleParameter "l5",      11     ' GUESS ground length (full width part)
+    StoreDoubleParameter "l6",      18.7   ' GUESS ground wing end (sensitive)
+    StoreDoubleParameter "l7",      30     ' GUESS ground wing outer width at l6
+    StoreDoubleParameter "nA_y0",   0.2    ' GUESS stair notch heights (fraction of disc radius)
+    StoreDoubleParameter "nB_y0",   0.5
+    StoreDoubleParameter "nA_kx",   0.9    ' GUESS stair notch depths (smaller = deeper cut)
+    StoreDoubleParameter "nB_kx",   0.65
+
+    ' cuts (optimizer)
+    StoreDoubleParameter "ms_x0",    25    ' absolute x of first cut, keep >= l2+13
+    StoreDoubleParameter "ms_pitch",  8
+    StoreDoubleParameter "ms_w",      2.5
+    StoreDoubleParameter "ms_lT",    36    ' keep <= 40
+    StoreDoubleParameter "ms_lB",    36    ' keep <= 40
+
+    ' ---------------- solver / units / materials ----------------
+    H "set the solver type", "ChangeSolverType(`HF Time Domain`)"
+
+    H "define units", "With Units|.Geometry `mm`|.Frequency `ghz`|.Time `ns`|End With"
+
+    H "define material: Copper (pure)", "With Material|.Reset|.Name `Copper (pure)`|.Type `Lossy metal`|.Mu `1.0`|.Sigma `5.96e7`|.Colour `1.0`, `0.6`, `0.0`|.Create|End With"
+
+    H "define material: FR4", "With Material|.Reset|.Name `FR4`|.Type `Normal`|.Epsilon `4.4`|.TanD `0.02`|.TanDFreq `1.0`|.Colour `0.2`, `0.6`, `0.2`|.Transparency `50`|.Create|End With"
+
+    H "new component: component1", "Component.New `component1`"
+
+    ' ---------------- geometry ----------------
+    H "define brick: component1:substrate", "With Brick|.Reset|.Name `substrate`|.Component `component1`|.Material `FR4`|.Xrange `0`, `board_L`|.Yrange `0`, `board_W`|.Zrange `0`, `hs`|.Create|End With"
+
+    H "define cylinder: component1:disc", "With Cylinder|.Reset|.Name `disc`|.Component `component1`|.Material `Copper (pure)`|.OuterRadius `board_W/2`|.InnerRadius `0`|.Axis `z`|.Zrange `hs`, `hs+tc`|.Xcenter `l2+board_W/2`|.Ycenter `board_W/2`|.Segments `0`|.Create|End With"
+
+    H "define brick: component1:tail", "With Brick|.Reset|.Name `tail`|.Component `component1`|.Material `Copper (pure)`|.Xrange `l2+board_W/2`, `board_L`|.Yrange `0`, `board_W`|.Zrange `hs`, `hs+tc`|.Create|End With"
+
+    H "define brick: component1:feed", "With Brick|.Reset|.Name `feed`|.Component `component1`|.Material `Copper (pure)`|.Xrange `0`, `l2+w1`|.Yrange `board_W/2-w1/2`, `board_W/2+w1/2`|.Zrange `hs`, `hs+tc`|.Create|End With"
+
+    H "boolean add: disc / tail", "Solid.Add `component1:disc`, `component1:tail`"
+    H "boolean add: disc / feed", "Solid.Add `component1:disc`, `component1:feed`"
+
+    ' ---------------- stair notches ----------------
+    H "define brick: component1:nA_up", "With Brick|.Reset|.Name `nA_up`|.Component `component1`|.Material `Copper (pure)`|.Xrange `0`, `l2+board_W/2*(1-nA_kx)`|.Yrange `board_W/2*(1+nA_y0)`, `board_W/2*(1+nB_y0)`|.Zrange `hs`, `hs+tc`|.Create|End With"
+    H "define brick: component1:nB_up", "With Brick|.Reset|.Name `nB_up`|.Component `component1`|.Material `Copper (pure)`|.Xrange `0`, `l2+board_W/2*(1-nB_kx)`|.Yrange `board_W/2*(1+nB_y0)`, `board_W+1`|.Zrange `hs`, `hs+tc`|.Create|End With"
+    H "define brick: component1:nA_dn", "With Brick|.Reset|.Name `nA_dn`|.Component `component1`|.Material `Copper (pure)`|.Xrange `0`, `l2+board_W/2*(1-nA_kx)`|.Yrange `board_W/2*(1-nB_y0)`, `board_W/2*(1-nA_y0)`|.Zrange `hs`, `hs+tc`|.Create|End With"
+    H "define brick: component1:nB_dn", "With Brick|.Reset|.Name `nB_dn`|.Component `component1`|.Material `Copper (pure)`|.Xrange `0`, `l2+board_W/2*(1-nB_kx)`|.Yrange `-1`, `board_W/2*(1-nB_y0)`|.Zrange `hs`, `hs+tc`|.Create|End With"
+
+    H "boolean subtract: disc / nA_up", "Solid.Subtract `component1:disc`, `component1:nA_up`"
+    H "boolean subtract: disc / nB_up", "Solid.Subtract `component1:disc`, `component1:nB_up`"
+    H "boolean subtract: disc / nA_dn", "Solid.Subtract `component1:disc`, `component1:nA_dn`"
+    H "boolean subtract: disc / nB_dn", "Solid.Subtract `component1:disc`, `component1:nB_dn`"
+
+    ' ---------------- 8 serpentine cuts ----------------
+    Dim k As Integer
+    Dim sName As String
+    Dim sX As String
+    Dim sY As String
+
+    For k = 0 To 7
+        sName = "ms" & (k + 1)
+        sX = "ms_x0+" & k & "*ms_pitch"
+        If (k Mod 2) = 0 Then
+            sY = "`board_W-ms_lT`, `board_W+1`"
+        Else
+            sY = "`-1`, `ms_lB`"
+        End If
+
+        H "define brick: component1:" & sName, _
+            "With Brick|.Reset|.Name `" & sName & "`|.Component `component1`|.Material `Copper (pure)`|" & _
+            ".Xrange `" & sX & "`, `" & sX & "+ms_w`|.Yrange " & sY & "|.Zrange `hs`, `hs+tc`|.Create|End With"
+
+        H "boolean subtract: disc / " & sName, "Solid.Subtract `component1:disc`, `component1:" & sName & "`"
+    Next k
+
+    ' ---------------- ground (back side) ----------------
+    H "define extrude: component1:ground", _
+        "With Extrude|.Reset|.Name `ground`|.Component `component1`|.Material `Copper (pure)`|.Mode `Pointlist`|.Height `tc`|.Twist `0.0`|.Taper `0.0`|" & _
+        ".Origin `0`, `0`, `-tc`|.Uvector `1`, `0`, `0`|.Vvector `0`, `1`, `0`|.Point `0`, `0`|" & _
+        ".LineTo `l5`, `0`|.LineTo `l6`, `(board_W-l7)/2`|.LineTo `l6`, `board_W/2-g/2`|.LineTo `l5`, `board_W/2-g/2`|" & _
+        ".LineTo `l5`, `board_W/2+g/2`|.LineTo `l6`, `board_W/2+g/2`|.LineTo `l6`, `(board_W+l7)/2`|.LineTo `l5`, `board_W`|" & _
+        ".LineTo `0`, `board_W`|.LineTo `0`, `0`|.Create|End With"
+
+    ' ---------------- background / boundaries / port ----------------
+    H "define background", "With Background|.ResetBackground|.Type `Normal`|.XminSpace `0.0`|.XmaxSpace `40.0`|.YminSpace `40.0`|.YmaxSpace `40.0`|.ZminSpace `40.0`|.ZmaxSpace `40.0`|.ApplyInAllDirections `False`|End With"
+
+    H "define boundaries", "With Boundary|.Xmin `open`|.Xmax `expanded open`|.Ymin `expanded open`|.Ymax `expanded open`|.Zmin `expanded open`|.Zmax `expanded open`|.Xsymmetry `none`|.Ysymmetry `none`|.Zsymmetry `none`|.ApplyInAllDirections `False`|End With"
+
+    H "define port: 1", _
+        "With Port|.Reset|.PortNumber `1`|.NumberOfModes `1`|.AdjustPolarization `False`|.PolarizationAngle `0.0`|.ReferencePlaneDistance `0`|.TextSize `50`|" & _
+        ".Coordinates `Free`|.Orientation `xmin`|.PortOnBound `True`|.ClipPickedPortToBound `False`|.Xrange `0`, `0`|" & _
+        ".Yrange `board_W/2-(w1+12*hs)/2`, `board_W/2+(w1+12*hs)/2`|.Zrange `-tc`, `9*hs`|.Create|End With"
+
+    ' ---------------- frequency, monitors, solver ----------------
+    H "define frequency range", "Solver.FrequencyRange `0.2`, `1.5`"
+
+    AddFarfield "0.3"
+    AddFarfield "0.7"
+    AddFarfield "1.2"
+
+    H "define time domain solver parameters", _
+        "Mesh.SetCreator `High Frequency`|With Solver|.Method `Hexahedral`|.StimulationPort `All`|.StimulationMode `All`|.SteadyStateLimit `-40`|" & _
+        ".MeshAdaption `False`|.AutoNormImpedance `False`|.NormingImpedance `50`|.CalculateModesOnly `False`|.SParaSymmetry `False`|" & _
+        ".StoreTDResultsInCache `False`|.RunDiscretizerOnly `False`|.FullDeembedding `False`|.SuperimposePLWExcitation `False`|" & _
+        ".UseSensitivityAnalysis `False`|End With"
+
+End Sub
+
+Sub AddFarfield(sF As String)
+    H "define monitor: farfield (f=" & sF & ")", _
+        "With Monitor|.Reset|.Name `farfield (f=" & sF & ")`|.Domain `Frequency`|.FieldType `Farfield`|.Frequency `" & sF & "`|.Create|End With"
+End Sub

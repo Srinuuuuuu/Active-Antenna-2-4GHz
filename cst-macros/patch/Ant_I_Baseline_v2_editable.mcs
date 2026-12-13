@@ -1,0 +1,153 @@
+' ==========================================================================
+'  Ant. I -- Baseline for parameter sweep (= Iteration 2 dimensions)
+'  EDITABLE VERSION
+'
+'  Same geometry/parameters as Ant_I_Baseline_v2_for_sweep.mcs, but every
+'  object is now written into CST's HISTORY LIST via AddToHistory.
+'  Result: after running the macro you can
+'    - double-click any entry in the History List (Modeling > History List)
+'      and edit it (ground, substrate, sidewall, patch, stub_stem,
+'      stub_crossbar, port, materials, boundaries, ...)
+'    - double-click a part in the navigation tree (component1 > ...) to edit
+'    - change values in the Parameter List and have everything rebuild
+'
+'  Before: with plain "With Brick ... .Create" in a macro, CST builds the
+'  shape but does NOT record it as an editable history step.
+' ==========================================================================
+
+Option Explicit
+
+' ---- helpers ------------------------------------------------------------
+Function Q(s As String) As String
+    Q = Chr(34) & s & Chr(34)
+End Function
+
+Sub AddBrick(nm As String, comp As String, mat As String, _
+             x1 As String, x2 As String, y1 As String, y2 As String, _
+             z1 As String, z2 As String)
+    Dim c As String
+    c = Join(Array( _
+        "With Brick", _
+        ".Reset", _
+        ".Name " & Q(nm), _
+        ".Component " & Q(comp), _
+        ".Material " & Q(mat), _
+        ".Xrange " & Q(x1) & ", " & Q(x2), _
+        ".Yrange " & Q(y1) & ", " & Q(y2), _
+        ".Zrange " & Q(z1) & ", " & Q(z2), _
+        ".Create", _
+        "End With"), vbLf)
+    AddToHistory "define brick: " & comp & ":" & nm, c
+End Sub
+
+Sub Main ()
+
+    ' 1. Baseline Dimensions (= Iteration 2, known-good real-part match)
+    StoreParameter "l0", "28.7"     ' Patch side length
+    StoreParameter "l3", "6.3"      ' T-stub crossbar length
+    StoreParameter "w1", "1.2"      ' T-stub stem width
+    StoreParameter "w3", "1.2"      ' T-stub crossbar width
+    StoreParameter "g1", "1.2"      ' Sidewall-to-stem gap (Port location)
+    StoreParameter "g2", "2.5"      ' Stub-to-patch coupling gap -- SWEEP THIS
+    StoreParameter "h",  "15.0"     ' Total profile height
+    StoreParameter "hs", "1.6"      ' Substrate thickness (FR-4)
+    StoreParameter "tc", "0.035"    ' Copper thickness
+    StoreParameter "board_x", "65.0"' Ground plane width
+    StoreParameter "board_y", "65.0"' Ground plane length
+    StoreParameter "patch_y0", "18.0"' Patch bottom-edge position
+
+    Dim c As String
+
+    ' 2. Environment Setup
+    c = Join(Array( _
+        "With Units", _
+        ".Geometry " & Q("mm"), _
+        ".Frequency " & Q("ghz"), _
+        ".Time " & Q("ns"), _
+        "End With"), vbLf)
+    AddToHistory "define units", c
+
+    ' 3. Materials
+    c = Join(Array( _
+        "With Material", _
+        ".Reset", _
+        ".Name " & Q("Copper (pure)"), _
+        ".Type " & Q("Lossy metal"), _
+        ".Mu " & Q("1.0"), _
+        ".Sigma " & Q("5.96e7"), _
+        ".Colour " & Q("1.0") & ", " & Q("0.6") & ", " & Q("0.0"), _
+        ".Create", _
+        "End With"), vbLf)
+    AddToHistory "define material: Copper (pure)", c
+
+    c = Join(Array( _
+        "With Material", _
+        ".Reset", _
+        ".Name " & Q("FR4"), _
+        ".Type " & Q("Normal"), _
+        ".Epsilon " & Q("4.4"), _
+        ".TanD " & Q("0.02"), _
+        ".TanDFreq " & Q("3.0"), _
+        ".Colour " & Q("0.2") & ", " & Q("0.6") & ", " & Q("0.2"), _
+        ".Transparency " & Q("50"), _
+        ".Create", _
+        "End With"), vbLf)
+    AddToHistory "define material: FR4", c
+
+    ' 4. Component
+    AddToHistory "new component: component1", "Component.New " & Q("component1")
+
+    ' 5. Ground Plane
+    AddBrick "ground", "component1", "Copper (pure)", _
+             "-board_x/2", "board_x/2", "0", "board_y", "-tc", "0"
+
+    ' 6. Substrate (FR4)
+    AddBrick "substrate", "component1", "FR4", _
+             "-board_x/2", "board_x/2", "0", "board_y", "h-hs", "h"
+
+    ' 7. Vertical Sidewall (Mirror plane)
+    AddBrick "sidewall", "component1", "Copper (pure)", _
+             "-board_x/2", "board_x/2", "0", "0", "0", "h"
+
+    ' 8. Patch
+    AddBrick "patch", "component1", "Copper (pure)", _
+             "-l0/2", "l0/2", "patch_y0", "patch_y0+l0", "h", "h+tc"
+
+    ' 9. T-Stub Stem & Crossbar
+    AddBrick "stub_stem", "component1", "Copper (pure)", _
+             "-w1/2", "w1/2", "g1", "patch_y0-g2-w3", "h-hs-tc", "h-hs"
+
+    AddBrick "stub_crossbar", "component1", "Copper (pure)", _
+             "-l3/2", "l3/2", "patch_y0-g2-w3", "patch_y0-g2", "h-hs-tc", "h-hs"
+
+    ' 10. Discrete Port (50 Ohms)
+    c = Join(Array( _
+        "With DiscretePort", _
+        ".Reset", _
+        ".PortNumber " & Q("1"), _
+        ".Type " & Q("SParameter"), _
+        ".Impedance " & Q("50.0"), _
+        ".SetP1 " & Q("False") & ", " & Q("0") & ", " & Q("0") & ", " & Q("h-hs-tc/2"), _
+        ".SetP2 " & Q("False") & ", " & Q("0") & ", " & Q("g1") & ", " & Q("h-hs-tc/2"), _
+        ".Monitor " & Q("True"), _
+        ".Create", _
+        "End With"), vbLf)
+    AddToHistory "define discrete port: 1", c
+
+    ' 11. Boundaries and Target Frequency Range
+    c = Join(Array( _
+        "With Boundary", _
+        ".Xmin " & Q("open"), _
+        ".Xmax " & Q("open"), _
+        ".Ymin " & Q("open"), _
+        ".Ymax " & Q("open"), _
+        ".Zmin " & Q("open"), _
+        ".Zmax " & Q("open"), _
+        "End With"), vbLf)
+    AddToHistory "define boundaries", c
+
+    AddToHistory "define frequency range", "Solver.FrequencyRange " & Q("1.5") & ", " & Q("5.0")
+
+    MsgBox "Baseline built with editable history entries -- check Modeling > History List"
+
+End Sub

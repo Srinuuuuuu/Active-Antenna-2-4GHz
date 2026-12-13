@@ -1,0 +1,47 @@
+* NXP BFU730F intrinsic NPN RF transistor - CST single-model import
+* Source: https://www.nxp.com/downloads/en/spice-model/BFU730F.prm
+* NXP BFU730F Gummel-Poon intrinsic chip parameters (October 2010).
+* Extracted from manufacturer BFU730F packaged .SUBCKT's Chip_730 .MODEL.
+* ONE .MODEL only. Package SOT343F R/L/C parasitics are NOT included.
+* Simulation research/initial DC verification only; NOT validated NIC design.
+* CST NPN symbol terminals: C (collector), B (base), E (emitter).
+.MODEL BFU730F_CST NPN (
++ IS=59.79E-18
++ BF=275.1
++ NF=0.9926
++ VAF=10.34
++ IKF=24.45E-3
++ ISE=24.75E-15
++ NE=2.024
++ BR=81.44
++ NR=0.980
++ VAR=4.245
++ IKR=3.620E-3
++ ISC=100.0E-18
++ NC=1.578
++ RB=3.32
++ IRB=12.17E-3
++ RBM=1.2
++ RE=1.841
++ RC=50.31
++ CJE=70.04E-15
++ VJE=0.6656
++ MJE=0.1099
++ CJC=21.67E-15
++ VJC=0.6399
++ MJC=0.2679
++ XCJC=1.000
++ CJS=298.9E-15
++ VJS=0.3609
++ MJS=0.6617
++ FC=0.500
++ XTF=43.92
++ TF=1.3236E-12
++ VTF=-17.68
++ ITF=89E-3
++ PTF=75.6
++ TR=1.7E-12
++ EG=1.110
++ XTB=0.000
++ XTI=3.000
++ )

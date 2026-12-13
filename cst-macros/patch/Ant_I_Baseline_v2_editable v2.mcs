@@ -1,0 +1,123 @@
+' ==========================================================================
+'  Ant. I -- Baseline for parameter sweep (= Iteration 2 dimensions)
+'  EDITABLE VERSION (v2: no Join/Array, plain string concatenation)
+'
+'  Every object is written into CST's HISTORY LIST via AddToHistory, so you
+'  can double-click entries in Modeling > History List (or parts in the
+'  navigation tree) to edit them, and change values in the Parameter List.
+' ==========================================================================
+
+Option Explicit
+
+Function Q(s As String) As String
+    Q = Chr(34) & s & Chr(34)
+End Function
+
+Sub AddBrick(nm As String, comp As String, mat As String, x1 As String, x2 As String, y1 As String, y2 As String, z1 As String, z2 As String)
+    Dim c As String
+    c = "With Brick" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q(nm) & vbLf
+    c = c & ".Component " & Q(comp) & vbLf
+    c = c & ".Material " & Q(mat) & vbLf
+    c = c & ".Xrange " & Q(x1) & ", " & Q(x2) & vbLf
+    c = c & ".Yrange " & Q(y1) & ", " & Q(y2) & vbLf
+    c = c & ".Zrange " & Q(z1) & ", " & Q(z2) & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define brick: " & comp & ":" & nm, c
+End Sub
+
+Sub Main ()
+
+    ' 1. Baseline Dimensions (= Iteration 2, known-good real-part match)
+    StoreParameter "l0", "28.7"
+    StoreParameter "l3", "6.3"
+    StoreParameter "w1", "1.2"
+    StoreParameter "w3", "1.2"
+    StoreParameter "g1", "1.2"
+    StoreParameter "g2", "2.5"
+    StoreParameter "h",  "15.0"
+    StoreParameter "hs", "1.6"
+    StoreParameter "tc", "0.035"
+    StoreParameter "board_x", "65.0"
+    StoreParameter "board_y", "65.0"
+    StoreParameter "patch_y0", "18.0"
+
+    Dim c As String
+
+    ' 2. Units
+    c = "With Units" & vbLf
+    c = c & ".Geometry " & Q("mm") & vbLf
+    c = c & ".Frequency " & Q("ghz") & vbLf
+    c = c & ".Time " & Q("ns") & vbLf
+    c = c & "End With"
+    AddToHistory "define units", c
+
+    ' 3. Materials
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("Copper (pure)") & vbLf
+    c = c & ".Type " & Q("Lossy metal") & vbLf
+    c = c & ".Mu " & Q("1.0") & vbLf
+    c = c & ".Sigma " & Q("5.96e7") & vbLf
+    c = c & ".Colour " & Q("1.0") & ", " & Q("0.6") & ", " & Q("0.0") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: Copper (pure)", c
+
+    c = "With Material" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".Name " & Q("FR4") & vbLf
+    c = c & ".Type " & Q("Normal") & vbLf
+    c = c & ".Epsilon " & Q("4.4") & vbLf
+    c = c & ".TanD " & Q("0.02") & vbLf
+    c = c & ".TanDFreq " & Q("3.0") & vbLf
+    c = c & ".Colour " & Q("0.2") & ", " & Q("0.6") & ", " & Q("0.2") & vbLf
+    c = c & ".Transparency " & Q("50") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define material: FR4", c
+
+    ' 4. Component
+    c = "Component.New " & Q("component1")
+    AddToHistory "new component: component1", c
+
+    ' 5-9. Geometry
+    AddBrick "ground", "component1", "Copper (pure)", "-board_x/2", "board_x/2", "0", "board_y", "-tc", "0"
+    AddBrick "substrate", "component1", "FR4", "-board_x/2", "board_x/2", "0", "board_y", "h-hs", "h"
+    AddBrick "sidewall", "component1", "Copper (pure)", "-board_x/2", "board_x/2", "0", "0", "0", "h"
+    AddBrick "patch", "component1", "Copper (pure)", "-l0/2", "l0/2", "patch_y0", "patch_y0+l0", "h", "h+tc"
+    AddBrick "stub_stem", "component1", "Copper (pure)", "-w1/2", "w1/2", "g1", "patch_y0-g2-w3", "h-hs-tc", "h-hs"
+    AddBrick "stub_crossbar", "component1", "Copper (pure)", "-l3/2", "l3/2", "patch_y0-g2-w3", "patch_y0-g2", "h-hs-tc", "h-hs"
+
+    ' 10. Discrete Port (50 Ohms)
+    c = "With DiscretePort" & vbLf
+    c = c & ".Reset" & vbLf
+    c = c & ".PortNumber " & Q("1") & vbLf
+    c = c & ".Type " & Q("SParameter") & vbLf
+    c = c & ".Impedance " & Q("50.0") & vbLf
+    c = c & ".SetP1 " & Q("False") & ", " & Q("0") & ", " & Q("0") & ", " & Q("h-hs-tc/2") & vbLf
+    c = c & ".SetP2 " & Q("False") & ", " & Q("0") & ", " & Q("g1") & ", " & Q("h-hs-tc/2") & vbLf
+    c = c & ".Monitor " & Q("True") & vbLf
+    c = c & ".Create" & vbLf
+    c = c & "End With"
+    AddToHistory "define discrete port: 1", c
+
+    ' 11. Boundaries and frequency range
+    c = "With Boundary" & vbLf
+    c = c & ".Xmin " & Q("open") & vbLf
+    c = c & ".Xmax " & Q("open") & vbLf
+    c = c & ".Ymin " & Q("open") & vbLf
+    c = c & ".Ymax " & Q("open") & vbLf
+    c = c & ".Zmin " & Q("open") & vbLf
+    c = c & ".Zmax " & Q("open") & vbLf
+    c = c & "End With"
+    AddToHistory "define boundaries", c
+
+    c = "Solver.FrequencyRange " & Q("1.5") & ", " & Q("5.0")
+    AddToHistory "define frequency range", c
+
+    MsgBox "Baseline built with editable history entries -- check Modeling > History List"
+
+End Sub

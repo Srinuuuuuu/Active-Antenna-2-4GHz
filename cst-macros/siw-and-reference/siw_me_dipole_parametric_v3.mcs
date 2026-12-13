@@ -1,0 +1,352 @@
+' ============================================================
+' CST Studio Suite Macro: SIW-Based ME Dipole Antenna (v2)
+' Updated after manual Learning-Edition build/debug session.
+'
+' Based on: Deng, Li, Zhang, Sun, Zhou, "Design of SIW-Based
+' W-Band Magnetoelectric Dipole Antenna for Active Phased
+' Antenna Array"
+'
+' REQUIRES: full/commercial CST license (VBA macros are not
+' available in Learning Edition). This will NOT run there.
+'
+' HOW TO RESCALE:
+'   Edit f_target below (GHz). f_target = 99 reproduces the
+'   paper's original design. Rescaling moves center frequency
+'   but does NOT change fractional bandwidth (~23%) -- that's
+'   a property of the geometry, not this parameter.
+'
+' CHANGES FROM v1 (learned from manual build):
+'   - Added margin_0/margin: board footprint now extends beyond
+'     W1 so SIW sidewall vias have real dielectric clearance
+'     from the open boundary, instead of sitting exactly on it.
+'   - Corner cuts on patches are now DIAGONAL (triangular),
+'     built via Polygon+Extrude, not square notches -- confirmed
+'     against Fig. 1(b) during manual build.
+'   - Waveguide port width still under active debugging: initial
+'     attempts using via-centerline width, and via-centerline+R,
+'     both gave cutoff frequencies (126-136 GHz) far above the
+'     80-115 GHz sweep, meaning the port mode was evanescent and
+'     S11/VSWR results from those attempts were NOT trustworthy.
+'     Suspected cause: a single Y-slice through discrete via
+'     posts doesn't present continuous conductor at the port
+'     plane the way an averaged via "wall" does further down the
+'     guide. THIS PORT DEFINITION NEEDS VERIFICATION before
+'     trusting any S-parameter result -- check Port Modes > e1
+'     field pattern (should show a smooth hump confined between
+'     the via rows, tapering to ~0 at the edges) before trusting
+'     Cutoff Frequency or S11.
+'   - Symmetry (YZ, magnetic) tested and appears NOT to be the
+'     cause of the port/cutoff issue -- toggling it on/off gave
+'     near-identical (still-wrong) S11, so the mesh-saving
+'     symmetry setting is likely fine to keep once the port
+'     itself is fixed.
+'
+' STATUS: geometry logic is solid and matches the manually-built,
+' visually-verified model. Port definition is NOT yet validated
+' -- treat any S-parameter result with suspicion until the port
+' mode field has been checked directly.
+' ============================================================
+
+Sub Main ()
+
+    ' ---- 1. Project units ----
+    SetUnit "Length", "mm"
+    SetUnit "Frequency", "GHz"
+    SetUnit "Time", "ns"
+
+    ' ---- 2. Rescaling dial ----
+    StoreParameter "f_ref",    "99"
+    StoreParameter "f_target", "99"
+    StoreParameter "scale",    "f_ref/f_target"
+
+    ' ---- 3. Base dimensions at f_ref (Table I, mm) -- do not edit ----
+    StoreParameter "W1_0", "2.0"
+    StoreParameter "L1_0", "5.0"
+    StoreParameter "W2_0", "1.22"
+    StoreParameter "L2_0", "0.3"
+    StoreParameter "W3_0", "0.36"
+    StoreParameter "L3_0", "0.93"
+    StoreParameter "W4_0", "0.24"
+    StoreParameter "R_0",  "0.1"
+    StoreParameter "Dr_0", "0.3"
+    StoreParameter "Ds_0", "0.1"
+    StoreParameter "h_0",  "0.254"
+    StoreParameter "p_via_0", "0.3"   ' placeholder; not given in paper
+    StoreParameter "margin_0", "0.2"  ' NEW: board footprint clearance
+
+    ' ---- 4. Working dimensions ----
+    StoreParameter "W1", "W1_0*scale"
+    StoreParameter "L1", "L1_0*scale"
+    StoreParameter "W2", "W2_0*scale"
+    StoreParameter "L2", "L2_0*scale"
+    StoreParameter "W3", "W3_0*scale"
+    StoreParameter "L3", "L3_0*scale"
+    StoreParameter "W4", "W4_0*scale"
+    StoreParameter "R",  "R_0*scale"
+    StoreParameter "Dr", "Dr_0*scale"
+    StoreParameter "Ds", "Ds_0*scale"
+    StoreParameter "h",  "h_0*scale"
+    StoreParameter "p_via", "p_via_0*scale"
+    StoreParameter "margin", "margin_0*scale"
+
+    ' ---- 5. Materials ----
+    With Material
+        .Reset
+        .Name "Rogers5880"
+        .Type "Normal"
+        .Epsilon "2.2"
+        .Mu "1"
+        .DielectricLossTangent "0.0009"
+        .Colour "0.6", "0.8", "0.4"
+        .Create
+    End With
+
+    ' ---- 6. Lower substrate (widened by margin) ----
+    With Brick
+        .Reset
+        .Name "sub_lower"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange "-(W1/2+margin)", "W1/2+margin"
+        .Yrange "0", "L1"
+        .Zrange "0", "h"
+        .Create
+    End With
+
+    ' ---- 7. Upper substrate (widened by margin) ----
+    With Brick
+        .Reset
+        .Name "sub_upper"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange "-(W1/2+margin)", "W1/2+margin"
+        .Yrange "0", "L1"
+        .Zrange "h", "2*h"
+        .Create
+    End With
+
+    ' ---- 8. Bottom ground (widened by margin) ----
+    With Brick
+        .Reset
+        .Name "gnd_bottom"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange "-(W1/2+margin)", "W1/2+margin"
+        .Yrange "0", "L1"
+        .Zrange "0", "0"
+        .Create
+    End With
+
+    ' ---- 9. Middle metal layer (widened by margin), H-slot cut ----
+    With Brick
+        .Reset
+        .Name "gnd_middle"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange "-(W1/2+margin)", "W1/2+margin"
+        .Yrange "0", "L1"
+        .Zrange "h", "h"
+        .Create
+    End With
+
+    With Brick
+        .Reset
+        .Name "slot_bar1"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-W2/2", "W2/2"
+        .Yrange "L1/2 - L3/2 - L2", "L1/2 - L3/2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bar2"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-W2/2", "W2/2"
+        .Yrange "L1/2 + L3/2", "L1/2 + L3/2 + L2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bridge"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-L2/2", "L2/2"
+        .Yrange "L1/2 - L3/2", "L1/2 + L3/2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar1"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar2"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bridge"
+
+    ' ---- 10. Four corner-cut patches (diagonal cut) + feed vias ----
+    Dim i As Integer
+    Dim sx(3) As Double, sy(3) As Double
+    sx(0) = -1 : sy(0) = -1
+    sx(1) =  1 : sy(1) = -1
+    sx(2) = -1 : sy(2) =  1
+    sx(3) =  1 : sy(3) =  1
+
+    For i = 0 To 3
+        Dim px As String, py As String
+        px = sx(i) & "*Dr"
+        py = "L1/2 + " & sy(i) & "*Dr"
+
+        With Brick
+            .Reset
+            .Name "patch" & i
+            .Component "metal"
+            .Material "PEC"
+            .Xrange px & "-W3/2", px & "+W3/2"
+            .Yrange py & "-L3/2", py & "+L3/2"
+            .Zrange "2*h", "2*h"
+            .Create
+        End With
+
+        ' Diagonal corner cut nearest board center, via 2D polygon + extrude.
+        ' Right-angle vertex sits at this patch's inner corner; the two
+        ' legs run W4 back along each edge toward the patch's own center.
+        Dim cx As String, cy As String, legx As String, legy As String
+        cx = px & sx(i) & "*(-W3/2)"      ' inner-corner X of this patch
+        cy = py & sy(i) & "*(-L3/2)"      ' inner-corner Y of this patch
+        legx = "-" & sx(i) & "*W4"        ' step W4 toward patch center in X
+        legy = "-" & sy(i) & "*W4"        ' step W4 toward patch center in Y
+
+        With Polygon3D
+            .Reset
+            .Name "cutpoly" & i
+            .Curve "cutcurve" & i
+            .Point cx, cy, "2*h"
+            .Point cx & "+(" & legx & ")", cy, "2*h"
+            .Point cx, cy & "+(" & legy & ")", "2*h"
+            .Create
+        End With
+
+        With ExtrudeCurve
+            .Reset
+            .Name "cut" & i
+            .Component "metal"
+            .Material "PEC"
+            .Curve "cutcurve" & i & ":cutpoly" & i
+            .Thickness "0.05"
+            .DeleteBaseFaceSolid "false"
+            .ClearPickedFace "true"
+            .Create
+        End With
+
+        Solid.Subtract "metal:patch" & i, "metal:cut" & i
+
+        ' Blind feed via at this patch's own center -- position matters
+        ' electrically (impedance match + E/H dipole balance), do not move.
+        With Cylinder
+            .Reset
+            .Name "via_feed" & i
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "h", "2*h"
+            .Xcenter px
+            .Ycenter py
+            .Create
+        End With
+    Next i
+
+    ' ---- 11. SIW sidewall vias (blind, lower substrate only) ----
+    Dim n_via As Integer, j As Integer
+    n_via = Int(L1_0 / p_via_0)
+    For j = 0 To n_via
+        With Cylinder
+            .Reset
+            .Name "via_left" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", "h"
+            .Xcenter "-W1/2 + Ds"
+            .Ycenter j & "*p_via"
+            .Create
+        End With
+        With Cylinder
+            .Reset
+            .Name "via_right" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", "h"
+            .Xcenter "W1/2 - Ds"
+            .Ycenter j & "*p_via"
+            .Create
+        End With
+    Next j
+
+    ' ---- 12. Boundaries: single-element open-boundary check ----
+    With Boundary
+        .Xmin "open"
+        .Xmax "open"
+        .Ymin "open"
+        .Ymax "open"
+        .Zmin "open"
+        .Zmax "open"
+    End With
+
+    With Symmetry
+        .X "none"
+        .Y "magnetic"   ' NOTE: this is the YZ-normal setting in some CST
+                         ' macro APIs -- verify this maps to the YZ plane
+                         ' (x=0) in your CST version's Symmetry Planes UI,
+                         ' not the ZX plane, before trusting mesh savings.
+        .Z "none"
+    End With
+
+    ' ---- 13. Frequency range ----
+    StoreParameter "Fmin", "f_target*87.5/99"
+    StoreParameter "Fmax", "f_target*110/99"
+    With FrequencyRange
+        .Reset
+        .Fmin "Fmin"
+        .Fmax "Fmax"
+    End With
+
+    ' ---- 14. Waveguide port -- UNVERIFIED, debug before trusting ----
+    ' v1 attempts (via-centerline width, then +R clearance) both gave
+    ' cutoff frequencies (126-136 GHz) far above Fmax, meaning the mode
+    ' was evanescent across the entire sweep. Current best guess below
+    ' widens further, but CHECK Port Modes > e1 field pattern and
+    ' Port Information > Cutoff Frequency immediately after this macro
+    ' runs, BEFORE trusting any S11/VSWR result.
+    With WaveguidePort
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .Xrange "-(W1/2-Ds+R)", "W1/2-Ds+R"
+        .Yrange "0", "0"
+        .Zrange "0", "h"
+        .Create
+    End With
+
+    ' ---- 15. Mesh: tetrahedral, frequency-based, 1st order ----
+    With MeshSettings
+        .SetMeshType "Tetrahedral"
+        .Set "StepsPerWaveLength", "6"
+        .Set "MinimumStepNumber", "10"
+    End With
+
+    ' ---- 16. Solver: Frequency Domain, FIT, 1st order tetrahedral ----
+    With FDSolver
+        .Reset
+        .SetMethod "Tetrahedral", "General purpose"
+        .Order "1"
+        .Start
+    End With
+
+End Sub

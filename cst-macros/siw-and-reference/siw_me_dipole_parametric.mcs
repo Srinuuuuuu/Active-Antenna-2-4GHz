@@ -1,0 +1,297 @@
+' ============================================================
+' CST Studio Suite Macro: SIW-Based ME Dipole Antenna (Parametric)
+'
+' Based on: Deng, Li, Zhang, Sun, Zhou, "Design of SIW-Based
+' W-Band Magnetoelectric Dipole Antenna for Active Phased
+' Antenna Array"
+'
+' HOW TO RESCALE:
+'   Edit f_target below (GHz). Everything else derives from it.
+'   f_target = 99  -> reproduces the paper's original design.
+'   Fractional bandwidth (~23%) does NOT change when you rescale
+'   -- only the center frequency moves. Re-deriving for a wider
+'   relative bandwidth is a separate, harder redesign task.
+'
+' STATUS: starting skeleton, not a validated final model.
+'   - Table I values (W1,L1,W2,L2,W3,L3,W4,R,Dr,Ds) are taken
+'     directly from the paper and are trustworthy.
+'   - The mapping of those labels onto specific H-slot/patch
+'     features, and the SIW via pitch (not given in the paper),
+'     are my best inference -- verify against Fig. 1(b) in the
+'     PDF before trusting simulation results.
+'   - CST macro API syntax varies slightly by version; expect to
+'     fix small syntax issues in the macro editor.
+' ============================================================
+
+Sub Main ()
+
+    ' ---- 1. Project units ----
+    SetUnit ("Length", "mm")
+    SetUnit ("Frequency", "GHz")
+    SetUnit ("Time", "ns")
+
+    ' ---- 2. Rescaling dial ----
+    StoreParameter ("f_ref",    "99")       ' paper's reference center freq (GHz)
+    StoreParameter ("f_target", "99")       ' <-- CHANGE THIS to rescale
+    StoreParameter ("scale",    "f_ref/f_target")
+
+    ' ---- 3. Base dimensions at f_ref (Table I, mm) -- do not edit ----
+    StoreParameter ("W1_0", "2.0")   ' unit cell width (H-plane / array pitch)
+    StoreParameter ("L1_0", "5.0")   ' unit cell length (feed direction)
+    StoreParameter ("W2_0", "1.22")  ' H-slot feature -- VERIFY vs Fig 1b
+    StoreParameter ("L2_0", "0.3")   ' H-slot feature -- VERIFY vs Fig 1b
+    StoreParameter ("W3_0", "0.36")  ' patch feature   -- VERIFY vs Fig 1b
+    StoreParameter ("L3_0", "0.93")  ' patch feature   -- VERIFY vs Fig 1b
+    StoreParameter ("W4_0", "0.24")  ' corner-cut size
+    StoreParameter ("R_0",  "0.1")   ' via radius
+    StoreParameter ("Dr_0", "0.3")   ' feed-via offset from center
+    StoreParameter ("Ds_0", "0.1")   ' SIW via edge offset
+    StoreParameter ("h_0",  "0.254") ' single substrate layer thickness
+    StoreParameter ("p_via_0", "0.3")' SIW sidewall via pitch -- NOT given in
+                                      ' paper; standard-rule placeholder, tune
+
+    ' ---- 4. Working dimensions (everything below uses these) ----
+    StoreParameter ("W1", "W1_0*scale")
+    StoreParameter ("L1", "L1_0*scale")
+    StoreParameter ("W2", "W2_0*scale")
+    StoreParameter ("L2", "L2_0*scale")
+    StoreParameter ("W3", "W3_0*scale")
+    StoreParameter ("L3", "L3_0*scale")
+    StoreParameter ("W4", "W4_0*scale")
+    StoreParameter ("R",  "R_0*scale")
+    StoreParameter ("Dr", "Dr_0*scale")
+    StoreParameter ("Ds", "Ds_0*scale")
+    StoreParameter ("h",  "h_0*scale")
+    StoreParameter ("p_via", "p_via_0*scale")
+
+    ' ---- 5. Materials ----
+    With Material
+        .Reset
+        .Name "Rogers5880"
+        .Type "Normal"
+        .Epsilon "2.2"
+        .DielectricLossTangent "0.0009"
+        .Colour "0.6", "0.8", "0.4"
+        .Create
+    End With
+
+    ' ---- 6. Lower substrate (SIW cavity layer) ----
+    With Brick
+        .Reset
+        .Name "sub_lower"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange "-W1/2", "W1/2"
+        .Yrange "0", "L1"
+        .Zrange "0", "h"
+        .Create
+    End With
+
+    ' ---- 7. Upper substrate ----
+    With Brick
+        .Reset
+        .Name "sub_upper"
+        .Component "substrate"
+        .Material "Rogers5880"
+        .Xrange "-W1/2", "W1/2"
+        .Yrange "0", "L1"
+        .Zrange "h", "2*h"
+        .Create
+    End With
+
+    ' ---- 8. Bottom ground (SIW bottom wall) ----
+    With Brick
+        .Reset
+        .Name "gnd_bottom"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange "-W1/2", "W1/2"
+        .Yrange "0", "L1"
+        .Zrange "0", "0"
+        .Create
+    End With
+
+    ' ---- 9. Middle metal layer with H-slot (SIW top wall) ----
+    With Brick
+        .Reset
+        .Name "gnd_middle"
+        .Component "metal"
+        .Material "PEC"
+        .Xrange "-W1/2", "W1/2"
+        .Yrange "0", "L1"
+        .Zrange "h", "h"
+        .Create
+    End With
+
+    ' H-slot built as two end-bars + one connecting bridge.
+    ' Placement below is a best-guess reconstruction -- confirm
+    ' against Fig. 1(b) and adjust before trusting results.
+    With Brick
+        .Reset
+        .Name "slot_bar1"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-W2/2", "W2/2"
+        .Yrange "L1/2 - L3/2 - L2", "L1/2 - L3/2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bar2"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-W2/2", "W2/2"
+        .Yrange "L1/2 + L3/2", "L1/2 + L3/2 + L2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    With Brick
+        .Reset
+        .Name "slot_bridge"
+        .Component "metal"
+        .Material "Vacuum"
+        .Xrange "-L2/2", "L2/2"
+        .Yrange "L1/2 - L3/2", "L1/2 + L3/2"
+        .Zrange "h", "h"
+        .Create
+    End With
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar1"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bar2"
+    Solid.Subtract "metal:gnd_middle", "metal:slot_bridge"
+
+    ' ---- 10. Four corner-cut patches + feed vias ----
+    Dim i As Integer
+    Dim xs(3) As Double, ys(3) As Double, sx(3) As Double, sy(3) As Double
+    ' quadrant centers (feed via positions) and cut-direction signs
+    xs(0) = -1 : ys(0) = -1
+    xs(1) =  1 : ys(1) = -1
+    xs(2) = -1 : ys(2) =  1
+    xs(3) =  1 : ys(3) =  1
+
+    For i = 0 To 3
+        Dim px As String, py As String
+        px = xs(i) & "*Dr"
+        py = "L1/2 + " & ys(i) & "*Dr"
+
+        With Brick
+            .Reset
+            .Name "patch" & i
+            .Component "metal"
+            .Material "PEC"
+            .Xrange px & "-W3/2", px & "+W3/2"
+            .Yrange py & "-L3/2", py & "+L3/2"
+            .Zrange "2*h", "2*h"
+            .Create
+        End With
+
+        ' corner cut nearest board center
+        With Brick
+            .Reset
+            .Name "cut" & i
+            .Component "metal"
+            .Material "Vacuum"
+            .Xrange px, px & "-" & xs(i) & "*W4"
+            .Yrange py, py & "-" & ys(i) & "*W4"
+            .Zrange "2*h", "2*h"
+            .Create
+        End With
+        Solid.Subtract "metal:patch" & i, "metal:cut" & i
+
+        ' blind feed via: patch down to slot layer through upper substrate
+        With Cylinder
+            .Reset
+            .Name "via_feed" & i
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "h", "2*h"
+            .Xcenter px
+            .Ycenter py
+            .Create
+        End With
+    Next i
+
+    ' ---- 11. SIW sidewall vias (blind, lower substrate only) ----
+    Dim n_via As Integer, j As Integer
+    n_via = Int(L1_0 / p_via_0)   ' fixed via COUNT so array stays uniform when rescaling
+    For j = 0 To n_via
+        With Cylinder
+            .Reset
+            .Name "via_left" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", "h"
+            .Xcenter "-W1/2 + Ds"
+            .Ycenter j & "*p_via"
+            .Create
+        End With
+        With Cylinder
+            .Reset
+            .Name "via_right" & j
+            .Component "metal"
+            .Material "PEC"
+            .OuterRadius "R"
+            .InnerRadius "0"
+            .Axis "z"
+            .Zrange "0", "h"
+            .Xcenter "W1/2 - Ds"
+            .Ycenter j & "*p_via"
+            .Create
+        End With
+    Next j
+
+    ' ---- 12. Boundaries ----
+    ' Single-element check: open on all sides, waveguide port at y=0.
+    With Boundary
+        .Xmin "open"
+        .Xmax "open"
+        .Ymin "electric"   ' placeholder -- port face is defined below
+        .Ymax "open"
+        .Zmin "open"
+        .Zmax "open"
+    End With
+
+    ' ---- 13. Frequency range (scales with f_target automatically) ----
+    StoreParameter ("Fmin", "f_target*87.5/99")
+    StoreParameter ("Fmax", "f_target*110/99")
+    With FrequencyRange
+        .Reset
+        .Fmin "Fmin"
+        .Fmax "Fmax"
+    End With
+
+    ' ---- 14. Waveguide port at y=0 (SIW feed cross-section) ----
+    ' TODO: confirm this matches the SIW's dominant-mode aperture.
+    With WaveguidePort
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .Xrange "-W1/2", "W1/2"
+        .Yrange "0", "0"
+        .Zrange "0", "h"
+        .Create
+    End With
+
+    ' ---- 15. Mesh ----
+    ' Use frequency-based (cells-per-wavelength) meshing, NOT fixed
+    ' mm sizes, so the mesh automatically adapts when you rescale.
+    With MeshSettings
+        .SetMeshType "Tetrahedral"
+        .Set "StepsPerWaveLength", "15"
+        .Set "MinimumStepNumber", "10"
+    End With
+
+    ' ---- 16. Solver ----
+    With FDSolver
+        .Reset
+        .SetMethod "Tetrahedral", "General purpose"
+        .Start
+    End With
+
+End Sub

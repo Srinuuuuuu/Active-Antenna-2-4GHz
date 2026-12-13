@@ -1,0 +1,341 @@
+' ==========================================================================
+'  Standalone monopole scaled to 2-4 GHz, geometry from Fig. 2 of:
+'  M. A. Shukoor et al., "Design of Miniaturized Active Matching Network
+'  Integrated Ultrabroadband VHF/UHF Monopole Antenna for Direction Finding
+'  Array Applications", IEEE AWPL, vol. 23, no. 8, pp. 2436-2440, Aug. 2024.
+'
+'  Rewritten to match the PROVEN sweep-safe pattern from
+'  Ant_I_Baseline_v2_for_sweep.mcs: StoreParameter once at the top, then
+'  ONLY declarative object.Property calls with literal numbers or simple
+'  parameter expressions. NO Dim, NO loops, NO custom Functions/Subs
+'  anywhere -- that combination is what broke on every earlier attempt,
+'  confirmed by comparing against that reference file line for line.
+'
+'  The disc + staircase radiator needs sqrt/arctan to derive its point
+'  list, which cannot be expressed as a simple parameter formula -- so
+'  that trig was done ONCE, offline, in Python (verified: 102 points,
+'  0 self-intersections, closes exactly on L = l2+W/2+l1 = 49.94mm) and
+'  is baked below as a flat, explicit sequence of .LineTo calls. This
+'  part is NOT live/sweepable; edit-and-rerun on a fresh project to
+'  change W, l1-l4, w1-w3.
+'
+'  l5, l6, l7, g (ground-plane coupling) ARE live CST parameters -- pure
+'  linear arithmetic, no VBA math needed, referenced only inside the
+'  Ground's own .LineTo expression strings, exactly like g2 in the
+'  reference file. Sweep these natively via Simulation > Parameter Sweep.
+' ==========================================================================
+
+Option Explicit
+
+Sub Main ()
+
+    ' 1. Live ground-coupling parameters (sweep these)
+    StoreParameter "l5", "6.810"    ' ground top/bottom edge length
+    StoreParameter "l6", "13.62"    ' ground maximum width
+    StoreParameter "l7", "22.70"    ' ground straight right edge, centred on W/2
+    StoreParameter "g",  "0.704"    ' ground slot width
+
+    ' 2. Units
+    With Units
+        .Geometry "mm"
+        .Frequency "ghz"
+        .Time "ns"
+    End With
+
+    ' 3. Materials
+    With Material
+        .Reset
+        .Name "Copper (pure)"
+        .Type "Lossy metal"
+        .Mu "1.0"
+        .Sigma "5.96e7"
+        .Colour "1.0", "0.6", "0.0"
+        .Create
+    End With
+
+    With Material
+        .Reset
+        .Name "FR4"
+        .Type "Normal"
+        .Epsilon "4.4"
+        .TanD "0.02"
+        .TanDFreq "1.0"
+        .Colour "0.85", "0.80", "0.45"
+        .Transparency "50"
+        .Create
+    End With
+
+    Component.New "antenna"
+
+    ' 4. Substrate. W=36.32, L=49.94 are baked literals -- must match the
+    '    radiator polygon below exactly, so they are NOT live parameters
+    '    (a live W here with a frozen-point radiator would misalign them).
+    With Brick
+        .Reset
+        .Name "substrate"
+        .Component "antenna"
+        .Material "FR4"
+        .Xrange "0", "49.94"
+        .Yrange "0", "36.32"
+        .Zrange "0", "0.363"
+        .Create
+    End With
+
+    ' 5. Radiator -- one closed polygon (feed + arc + both staircases).
+    '    Baked literal points, verified in Python: 102 points, 0
+    '    self-intersections, closes exactly on x=49.94, y=36.32.
+    With Extrude
+        .Reset
+        .Name "radiator"
+        .Component "antenna"
+        .Material "Copper (pure)"
+        .Mode "Pointlist"
+        .Height "0.035"
+        .Twist "0.0"
+        .Taper "0.0"
+        .Origin "0", "0", "0.363"
+        .Uvector "1", "0", "0"
+        .Vvector "0", "1", "0"
+        .Point       "0.000000", "18.500500"
+        .LineTo      "15.893192", "18.500500"
+        .LineTo      "15.907763", "18.963020"
+        .LineTo      "15.934114", "19.425018"
+        .LineTo      "15.972228", "19.886194"
+        .LineTo      "16.022080", "20.346250"
+        .LineTo      "16.083638", "20.804887"
+        .LineTo      "16.156862", "21.261806"
+        .LineTo      "16.241704", "21.716710"
+        .LineTo      "16.338109", "22.169306"
+        .LineTo      "16.446016", "22.619298"
+        .LineTo      "16.565353", "23.066394"
+        .LineTo      "16.696043", "23.510305"
+        .LineTo      "16.838001", "23.950742"
+        .LineTo      "16.991135", "24.387418"
+        .LineTo      "17.155347", "24.820052"
+        .LineTo      "17.330528", "25.248360"
+        .LineTo      "17.516565", "25.672066"
+        .LineTo      "17.713338", "26.090894"
+        .LineTo      "17.920719", "26.504573"
+        .LineTo      "18.138573", "26.912833"
+        .LineTo      "18.366758", "27.315410"
+        .LineTo      "18.605127", "27.712042"
+        .LineTo      "20.712127", "27.712042"
+        .LineTo      "20.712127", "30.484234"
+        .LineTo      "20.857799", "30.640042"
+        .LineTo      "24.512799", "30.640042"
+        .LineTo      "24.512799", "33.614042"
+        .LineTo      "24.904174", "33.848833"
+        .LineTo      "25.301326", "34.073714"
+        .LineTo      "25.704003", "34.288544"
+        .LineTo      "26.111952", "34.493187"
+        .LineTo      "26.524915", "34.687513"
+        .LineTo      "26.942631", "34.871400"
+        .LineTo      "27.364836", "35.044732"
+        .LineTo      "27.791264", "35.207399"
+        .LineTo      "28.221645", "35.359299"
+        .LineTo      "28.655707", "35.500335"
+        .LineTo      "29.093176", "35.630418"
+        .LineTo      "29.533776", "35.749466"
+        .LineTo      "29.977229", "35.857405"
+        .LineTo      "30.423254", "35.954165"
+        .LineTo      "30.871570", "36.039686"
+        .LineTo      "31.321894", "36.113914"
+        .LineTo      "31.773941", "36.176802"
+        .LineTo      "32.227425", "36.228310"
+        .LineTo      "32.682060", "36.268405"
+        .LineTo      "33.137560", "36.297063"
+        .LineTo      "33.593636", "36.314265"
+        .LineTo      "34.050000", "36.320000"
+        .LineTo      "49.940000", "36.320000"
+        .LineTo      "49.940000", "0.000000"
+        .LineTo      "34.050000", "0.000000"
+        .LineTo      "33.593636", "0.005735"
+        .LineTo      "33.137560", "0.022937"
+        .LineTo      "32.682060", "0.051595"
+        .LineTo      "32.227425", "0.091690"
+        .LineTo      "31.773941", "0.143198"
+        .LineTo      "31.321894", "0.206086"
+        .LineTo      "30.871570", "0.280314"
+        .LineTo      "30.423254", "0.365835"
+        .LineTo      "29.977229", "0.462595"
+        .LineTo      "29.533776", "0.570534"
+        .LineTo      "29.093176", "0.689582"
+        .LineTo      "28.655707", "0.819665"
+        .LineTo      "28.221645", "0.960701"
+        .LineTo      "27.791264", "1.112601"
+        .LineTo      "27.364836", "1.275268"
+        .LineTo      "26.942631", "1.448600"
+        .LineTo      "26.524915", "1.632487"
+        .LineTo      "26.111952", "1.826813"
+        .LineTo      "25.704003", "2.031456"
+        .LineTo      "25.301326", "2.246286"
+        .LineTo      "24.904174", "2.471167"
+        .LineTo      "24.512799", "2.705958"
+        .LineTo      "24.512799", "5.679958"
+        .LineTo      "20.857799", "5.679958"
+        .LineTo      "20.712127", "5.835766"
+        .LineTo      "20.712127", "8.607958"
+        .LineTo      "18.605127", "8.607958"
+        .LineTo      "18.366758", "9.004590"
+        .LineTo      "18.138573", "9.407167"
+        .LineTo      "17.920719", "9.815427"
+        .LineTo      "17.713338", "10.229106"
+        .LineTo      "17.516565", "10.647934"
+        .LineTo      "17.330528", "11.071640"
+        .LineTo      "17.155347", "11.499948"
+        .LineTo      "16.991135", "11.932582"
+        .LineTo      "16.838001", "12.369258"
+        .LineTo      "16.696043", "12.809695"
+        .LineTo      "16.565353", "13.253606"
+        .LineTo      "16.446016", "13.700702"
+        .LineTo      "16.338109", "14.150694"
+        .LineTo      "16.241704", "14.603290"
+        .LineTo      "16.156862", "15.058194"
+        .LineTo      "16.083638", "15.515113"
+        .LineTo      "16.022080", "15.973750"
+        .LineTo      "15.972228", "16.433806"
+        .LineTo      "15.934114", "16.894982"
+        .LineTo      "15.907763", "17.356980"
+        .LineTo      "15.893192", "17.819500"
+        .LineTo      "0.000000", "17.819500"
+        .LineTo      "0.000000", "18.500500"
+        .Create
+    End With
+
+    ' 6. Ground -- hexagon with the slot. l5, l6, l7, g are LIVE
+    '    parameters; W is baked as the literal 36.32 to match the
+    '    substrate/radiator above exactly (see note in section 4).
+    With Extrude
+        .Reset
+        .Name "ground"
+        .Component "antenna"
+        .Material "Copper (pure)"
+        .Mode "Pointlist"
+        .Height "0.035"
+        .Twist "0.0"
+        .Taper "0.0"
+        .Origin "0", "0", "-0.035"
+        .Uvector "1", "0", "0"
+        .Vvector "0", "1", "0"
+        .Point       "0",  "0"
+        .LineTo      "l5", "0"
+        .LineTo      "l6", "(36.32-l7)/2"
+        .LineTo      "l6", "36.32/2-g/2"
+        .LineTo      "l5", "36.32/2-g/2"
+        .LineTo      "l5", "36.32/2+g/2"
+        .LineTo      "l6", "36.32/2+g/2"
+        .LineTo      "l6", "(36.32+l7)/2"
+        .LineTo      "l5", "36.32"
+        .LineTo      "0",  "36.32"
+        .LineTo      "0",  "0"
+        .Create
+    End With
+
+    ' 7. Boundaries. Xmin is plain "open" (not "expanded open") with no
+    '    added background space, so the domain boundary sits exactly on
+    '    the substrate edge at x=0 and the waveguide port sees the strip
+    '    and ground correctly -- this is the fix from an earlier round
+    '    where "expanded open" pushed the boundary into empty space and
+    '    the port solved as a hollow waveguide (ZRef came out as 0).
+    With Background
+        .ResetBackground
+        .Type "Normal"
+        .XminSpace "0.0"
+        .XmaxSpace "40.0"
+        .YminSpace "40.0"
+        .YmaxSpace "40.0"
+        .ZminSpace "40.0"
+        .ZmaxSpace "40.0"
+        .ApplyInAllDirections "False"
+    End With
+
+    With Boundary
+        .Xmin "open"
+        .Xmax "expanded open"
+        .Ymin "expanded open"
+        .Ymax "expanded open"
+        .Zmin "expanded open"
+        .Zmax "expanded open"
+        .Xsymmetry "none"
+        .Ysymmetry "none"
+        .Zsymmetry "none"
+        .ApplyInAllDirections "False"
+    End With
+
+    ' 8. Waveguide port on the microstrip edge at x=0. Feed strip is
+    '    0.681mm wide, centred on y=18.16 (=W/2); port sized generously
+    '    around it (literal numbers, matching the frozen radiator).
+    With Port
+        .Reset
+        .PortNumber "1"
+        .NumberOfModes "1"
+        .AdjustPolarization "False"
+        .PolarizationAngle "0.0"
+        .ReferencePlaneDistance "0"
+        .TextSize "50"
+        .Coordinates "Free"
+        .Orientation "xmin"
+        .PortOnBound "True"
+        .ClipPickedPortToBound "False"
+        .Xrange "0", "0"
+        .Yrange "15.6415", "20.6785"
+        .Zrange "-0.035", "3.267"
+        .Create
+    End With
+
+    ' 9. Frequency range and farfield monitors
+    Solver.FrequencyRange "1.0", "5.0"
+
+    With Monitor
+        .Reset
+        .Name "farfield (f=2.0)"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency "2.0"
+        .Create
+    End With
+    With Monitor
+        .Reset
+        .Name "farfield (f=2.5)"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency "2.5"
+        .Create
+    End With
+    With Monitor
+        .Reset
+        .Name "farfield (f=3.0)"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency "3.0"
+        .Create
+    End With
+    With Monitor
+        .Reset
+        .Name "farfield (f=3.5)"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency "3.5"
+        .Create
+    End With
+    With Monitor
+        .Reset
+        .Name "farfield (f=4.0)"
+        .Domain "Frequency"
+        .FieldType "Farfield"
+        .Frequency "4.0"
+        .Create
+    End With
+
+    With Solver
+        .CalculationType "TD-S"
+        .StimulationPort "1"
+        .StimulationMode "1"
+        .MeshAdaption "False"
+    End With
+
+    MsgBox "Monopole built (2-4 GHz scale)." + Chr(13) + _
+           "l5, l6, l7, g are live -- sweep them via Simulation > Parameter Sweep." + Chr(13) + _
+           "W, l1-l4, w1-w3 are baked; edit + re-run on a fresh project to change those."
+
+End Sub

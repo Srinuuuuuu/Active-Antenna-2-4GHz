@@ -1,0 +1,74 @@
+' =====================================================================
+'  Mono_AddSlots_v1.mcs      (ADD-ON, run on the OPTIMIZED project)
+'
+'  Does NOT rebuild anything. It appends NS edge slots on the top edge
+'  and NS on the bottom edge of component1:disc at the END of the
+'  history, so all your optimized l1/l2/l5/l6/l7/notch values stay.
+'
+'  Slot i depth      : slot_l + i*slot_dl
+'  top slot i  at x  : slot_x0 + i*slot_pitch
+'  bottom slot i x   : slot_x0 + slot_off + i*slot_pitch
+'     slot_off = 0          -> symmetric comb (top/bottom aligned)
+'     slot_off = pitch/2    -> interleaved (meander-like)
+'
+'  Start values are SHALLOW (3..7 mm) so the first run is almost the
+'  same as your optimized model; the optimizer then grows the cuts only
+'  as far as they help.
+'  slot_x0 >= 47 keeps slots on the straight tail (x >= disc centre).
+'  SAVE A COPY OF THE PROJECT BEFORE RUNNING.
+' =====================================================================
+
+Function Q(s As String) As String
+    Q = Chr(34) + s + Chr(34)
+End Function
+
+Sub AddBrick(nm As String, mat As String, x1 As String, x2 As String, y1 As String, y2 As String, z1 As String, z2 As String)
+    Dim s As String
+    s = ""
+    s = s + "With Brick" + vbLf
+    s = s + ".Reset" + vbLf
+    s = s + ".Name " + Q(nm) + vbLf
+    s = s + ".Component " + Q("component1") + vbLf
+    s = s + ".Material " + Q(mat) + vbLf
+    s = s + ".Xrange " + Q(x1) + ", " + Q(x2) + vbLf
+    s = s + ".Yrange " + Q(y1) + ", " + Q(y2) + vbLf
+    s = s + ".Zrange " + Q(z1) + ", " + Q(z2) + vbLf
+    s = s + ".Create" + vbLf
+    s = s + "End With"
+    AddToHistory "define brick: component1:" + nm, s
+End Sub
+
+Sub CutDisc(nm As String)
+    AddToHistory "boolean subtract: disc / " + nm, "Solid.Subtract " + Q("component1:disc") + ", " + Q("component1:" + nm)
+End Sub
+
+Sub Main ()
+    Dim i As Integer
+    Dim NS As Integer
+    Dim ix As String
+    Dim sl As String
+    Dim nm As String
+
+    NS = 5      ' slots per side
+
+    StoreDoubleParameter "slot_x0", 48
+    StoreDoubleParameter "slot_pitch", 8
+    StoreDoubleParameter "slot_w", 2
+    StoreDoubleParameter "slot_l", 3
+    StoreDoubleParameter "slot_dl", 1
+    StoreDoubleParameter "slot_off", 0
+
+    For i = 0 To NS - 1
+        sl = "(slot_l+" + CStr(i) + "*slot_dl)"
+
+        ix = "slot_x0+" + CStr(i) + "*slot_pitch"
+        nm = "slotT" + CStr(i + 1)
+        AddBrick nm, "Copper (pure)", ix, ix + "+slot_w", "board_W-" + sl, "board_W+1", "hs", "hs+tc"
+        CutDisc nm
+
+        ix = "slot_x0+slot_off+" + CStr(i) + "*slot_pitch"
+        nm = "slotB" + CStr(i + 1)
+        AddBrick nm, "Copper (pure)", ix, ix + "+slot_w", "-1", sl, "hs", "hs+tc"
+        CutDisc nm
+    Next i
+End Sub
